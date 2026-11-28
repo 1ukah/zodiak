@@ -12,6 +12,12 @@ export interface UpdateState {
   retry?: 'check' | 'download' | 'install'
 }
 
+/** Versions for the "What's new" window; `previous` is null when an older build kept no record. */
+export interface WhatsNew {
+  previous: string | null
+  current: string
+}
+
 export interface AppConfig {
   displayName: string
   showStreamStatistics: boolean
@@ -142,6 +148,7 @@ export const channels = {
   windowVisibilityChanged: 'window:visibility-changed',
   restartRequired: 'app:restart-required',
   relaunchApp: 'app:relaunch',
+  takeWhatsNew: 'app:whats-new',
   keybindPressed: 'keybind:pressed',
   keybindsFailed: 'keybind:failed',
   pauseKeybinds: 'keybind:pause',
@@ -169,6 +176,8 @@ export interface SharescreenApi {
   onWindowVisibilityChanged: (listener: (visible: boolean) => void) => () => void
   onRestartRequired: (listener: (hardwareAcceleration: boolean) => void) => () => void
   relaunchApp: () => Promise<void>
+  /** Records the running version as seen; null on a first install or when the version did not change. */
+  takeWhatsNew: () => Promise<WhatsNew | null>
   onKeybind: (listener: (action: KeybindAction) => void) => () => void
   /** Keybinds that could not be registered, for example because another app uses them. */
   onKeybindsFailed: (listener: (actions: KeybindAction[]) => void) => () => void

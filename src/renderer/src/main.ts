@@ -4,6 +4,7 @@ import { DirectMessages } from './direct-messages'
 import { acceleratorFromKey, formatAccelerator } from './keybinds'
 import { api } from './zodiak/api'
 import { ZodiakUi } from './zodiak/ui'
+import { linkProfile, ProfileCard } from './zodiak/profile'
 import { hideStream, joinRoom, leaveRoom, publishScreen, resumeRemoteAudio, selectStream, setGridVideos, setRemoteAudioOutputDevice, setRemoteAudioVolume, setStageVideoVisible, setStreamMuted, setStreamVolume, setTelemetryEnabled, supportsRemoteAudioOutputSelection, unpublishScreen, updateDisplayName, watchStream, type Presence, type RoomParticipant, type ScreenStream, type SessionHooks, type StreamMetric, type StreamTelemetry } from './session-loader'
 import { avatarHue, initials, makeAvatar } from './avatar'
 import { hydrateIcons, icon, labelButton, setButtonIcon } from './icons'
@@ -12,8 +13,19 @@ import type { VoiceState } from './voice'
 import type { LoopbackSettings, MicrophoneLoopback } from './microphone-loopback'
 import { setViewerFocused, setViewerVisible, setVoiceInputLevelReporting } from './session-loader'
 import { initializeUpdateUI } from './update-ui'
+import { showWhatsNew } from './whats-new'
+import { VoiceError } from './media/voice-error'
+import { setVolumeSlider, volumeSlider, volumeSliderPercent } from './volume-slider'
+import { createVoiceMemberColumn } from './voice-member-column'
+import { StreamBubble } from './stream-bubble'
 
 hydrateIcons()
+const syncVoiceMemberColumn = createVoiceMemberColumn()
+// Clicking the bubble returns from a text channel to the call, focused on its screen.
+const streamBubble = new StreamBubble((id) => {
+  gridView = false; selectedStreamId = id; watchStream(id); selectStream(id)
+  zodiak.showVoice()
+})
 
 const listNote = byId('list-note', HTMLParagraphElement)
 const roomList = elementById('room-list')
@@ -53,7 +65,7 @@ const membersCount = byId('members-count', HTMLSpanElement)
 const membersList = elementById('members-list')
 const participantAudio = Object.assign(document.createElement('div'), { id: 'participant-audio', className: 'participant-audio', popover: 'manual' })
 const participantAudioMute = Object.assign(document.createElement('button'), { type: 'button', className: 'focused-stream-mute' })
-const participantAudioSlider = Object.assign(document.createElement('input'), { id: 'participant-audio-volume', type: 'range', min: '0', max: '200', value: '100' })
+const participantAudioSlider = volumeSlider(Object.assign(document.createElement('input'), { id: 'participant-audio-volume', type: 'range' }))
 const participantAudioValue = Object.assign(document.createElement('output'), { value: '100%' })
 participantAudioValue.htmlFor = participantAudioSlider.id
 participantAudio.setAttribute('role', 'group')
@@ -126,6 +138,10 @@ let showStatistics = false
 let currentRoom: string | null = null
 let selectedSourceId: string | null = null
 let connection: Presence = 'offline'
+/** Delays between attempts to rejoin a dropped call, about a minute in total. */
+const REJOIN_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000]
+/** Set while rejoining a dropped call. Joining, leaving, or signing out replaces or clears it. */
+let rejoining: { channelId: string } | null = null
 let streams: ScreenStream[] = []
 let participants: RoomParticipant[] = []
 let selectedStreamId: string | null = null
@@ -169,9 +185,15 @@ const chat = new DirectMessages({
 
 const hooks: SessionHooks = {
   onVoice: (state) => { voiceState = state; syncVoiceUI(); if (!loopbackRequested && settingsDialog.open) showInputLevel(state.inputLevel) },
-  onRoomLost: () => { resetRoomState(); zodiak.voiceChanged(); renderChrome() },
+  onRoomLost: (reason, retry) => {
+    const channelId = currentRoom
+    resetRoomState()
+    if (retry && channelId) void rejoin(channelId, reason)
+    else showNote(stageNote, reason, 'error')
+    zodiak.voiceChanged(); renderChrome()
+  },
   onConnection: (state) => {
-    connection = state
+    connection = state === 'connecting' && rejoining ? 'reconnecting' : state
     renderChrome()
   },
   onViewers: () => renderChrome(),
@@ -234,6 +256,7 @@ async function boot(): Promise<void> {
     textChannelSelected: () => chat.showChannel(),
     openConversation: (userId) => chat.open(userId),
   })
+  new ProfileCard(zodiak.store, (userId) => chat.open(userId))
   window.zodiak.onEvent((event) => { if (event.t === 'DIRECT_MESSAGE_CREATE') chat.receive(event.d) })
   window.zodiak.onGatewayState((state) => chat.setConnection(state === 'ready'))
   const [config, platformCapabilities] = await Promise.all([window.sharescreen.getConfig(), window.sharescreen.getPlatformCapabilities()])
@@ -245,6 +268,7 @@ async function boot(): Promise<void> {
   syncAudioControls()
   renderChrome()
   window.sharescreen.rendererReady()
+  void showWhatsNew(window.sharescreen).catch((error: unknown) => console.error('What\'s new failed', error))
   await zodiak.start()
 }
 
@@ -254,6 +278,8 @@ function syncAccount(user: User | null): void {
   if (!user || !savedConfig) return
   nameInput.value = user.display_name
   elementById('profile-name').textContent = user.display_name
+  linkProfile(elementById('profile-avatar'), user.id)
+  linkProfile(elementById('profile-name'), user.id)
   elementById('profile-avatar').textContent = initials(user.display_name)
   elementById('profile-avatar').style.setProperty('--avatar-hue', String(avatarHue(user.display_name)))
   if (savedConfig.displayName === user.display_name) return
@@ -273,7 +299,7 @@ function bind(): void {
   participantAudioSlider.addEventListener('input', () => {
     if (!participantAudioId) return
     const id = participantAudioId
-    const volume = participantAudioSlider.valueAsNumber / 100
+    const volume = volumeSliderPercent(participantAudioSlider) / 100
     setVoiceParticipantVolume(id, volume)
     const wasMuted = voiceState.participants.find(person => person.id === id)?.locallyMuted === true
     if (wasMuted) setVoiceParticipantMuted(id, false)
@@ -361,8 +387,10 @@ function bind(): void {
   video.addEventListener('click', () => {
     if (streams.length && participants.length > 1) { gridView = true; renderChrome() }
   })
+  for (const event of ['enterpictureinpicture', 'leavepictureinpicture']) video.addEventListener(event, () => renderChrome())
+  volumeSlider(focusedStreamVolumeInput)
   focusedStreamVolumeInput.addEventListener('input', syncFocusedStreamVolume)
-  for (const slider of [focusedStreamVolumeInput, participantAudioSlider, audioVolumeInput, voiceInputVolume]) fineTuneOnWheel(slider)
+  for (const slider of [audioVolumeInput, voiceInputVolume]) fineTuneOnWheel(slider)
   // These overlays sit above a clickable video. Stop the whole pointer/click
   // sequence here so no control interaction can also switch to the grid.
   for (const eventName of ['pointerdown', 'click']) focusedStreamVolume.addEventListener(eventName, (event) => event.stopPropagation())
@@ -502,10 +530,42 @@ async function onJoin(channelId: string): Promise<void> {
   if (joining) return
   if (currentRoom === channelId && connection === 'connected') return
   if (!requireName()) return
+  rejoining = null
   joining = true; renderRooms()
   try { await connect(channelId) }
-  catch (error) { showNote(stageNote, messageOf(error), 'error') }
+  catch (error) { showNote(picker.open ? pickerNote : stageNote, messageOf(error), 'error') }
   finally { joining = false; zodiak.voiceChanged(); renderChrome() }
+}
+
+/** Joins a dropped call again until it works, the failure is final, or the user joins or leaves. */
+async function rejoin(channelId: string, reason: string): Promise<void> {
+  const run = { channelId }
+  rejoining = run
+  let failure = reason
+  for (const delay of REJOIN_DELAYS_MS) {
+    // Stay in the room, so the call view remains and Leave cancels the rejoin.
+    currentRoom = channelId; connection = 'reconnecting'
+    showNote(stageNote, `${failure} Reconnecting…`, 'warn'); renderChrome()
+    await new Promise((resolve) => window.setTimeout(resolve, delay))
+    if (rejoining !== run) return
+    joining = true; renderRooms()
+    try {
+      if (await connect(channelId)) { rejoining = null; return }
+      // The settings could not be saved, and connect() already said why.
+      failure = ''
+      break
+    } catch (error) {
+      if (rejoining !== run) return
+      failure = messageOf(error)
+      if (!(error instanceof VoiceError && error.retry)) break
+      // connect() reset the room; keep the call view until the next attempt.
+      currentRoom = channelId; connection = 'reconnecting'
+    } finally { joining = false; zodiak.voiceChanged(); renderChrome() }
+  }
+  if (rejoining !== run) return
+  rejoining = null
+  resetRoomState(); zodiak.voiceChanged(); renderChrome()
+  if (failure) showNote(stageNote, failure, 'error')
 }
 
 async function connect(channelId: string): Promise<boolean> {
@@ -526,7 +586,8 @@ async function connect(channelId: string): Promise<boolean> {
   } catch (error) {
     workspace.inert = false
     joiningSession = false
-    resetRoomState(); showNote(picker.open ? pickerNote : stageNote, messageOf(error), 'error'); renderChrome(); return false
+    resetRoomState(); renderChrome()
+    throw error
   }
   workspace.inert = false
   joiningSession = false
@@ -688,6 +749,7 @@ async function onStop(): Promise<void> {
 }
 
 async function onLeave(): Promise<void> {
+  rejoining = null
   leaveButton.disabled = true
   await zodiak.flushSettings()
   try { await window.sharescreen.setSharing(false); await leaveRoom()
@@ -710,6 +772,7 @@ function renderChrome(): void {
   if (joiningSession) return
   const inRoom = currentRoom !== null
   chat.setChatVisible(zodiak?.isTextView() === true)
+  syncVoiceMemberColumn(inRoom && zodiak?.isTextView() !== true)
   const localStream = streams.find((stream) => stream.local)
   const visibleStreams = streams.filter((stream) => !hideLocalPreview || !stream.local)
   document.body.classList.toggle('in-room', inRoom)
@@ -736,9 +799,18 @@ function renderChrome(): void {
   popOutButton.hidden = !hasVideo || useGrid
   video.hidden = useGrid || !selectedStreamId
   streamGrid.hidden = !useGrid
-  setStageVideoVisible(!useGrid && Boolean(selectedStreamId))
+  // Over a text channel the stage is hidden: it draws nothing, and the stream bubble shows the screen instead.
+  const textView = zodiak?.isTextView() === true
+  const pictureInPicture = document.pictureInPictureElement === video
+  const stageHidden = textView && !pictureInPicture
+  setStageVideoVisible(!useGrid && Boolean(selectedStreamId) && !stageHidden)
   renderFocusedStreamVolume(useGrid)
-  renderGrid(useGrid)
+  renderGrid(useGrid && !stageHidden)
+  streamBubble.update({
+    textView,
+    blocked: !inRoom || pictureInPicture || windowFullscreen || document.body.classList.contains('theater'),
+    streams, selectedId: selectedStreamId,
+  })
   renderStreamViewers(useGrid)
   elementById('call-controls').hidden = !inRoom
   renderTelemetry()
@@ -802,7 +874,7 @@ function renderFocusedStreamVolume(useGrid: boolean): void {
   focusedStreamHideButton.hidden = !visible
   if (!stream) return
   const value = Math.round((streamVolumes.get(stream.participantId) ?? 1) * 100)
-  focusedStreamVolumeInput.value = String(value)
+  setVolumeSlider(focusedStreamVolumeInput, value)
   focusedStreamVolumeInput.setAttribute('aria-label', `Volume for ${stream.participantName}`)
   focusedStreamVolumeInput.title = `Volume for ${stream.participantName}: ${value}%`
   focusedStreamVolumeValue.value = `${value}%`
@@ -816,7 +888,7 @@ function renderFocusedStreamVolume(useGrid: boolean): void {
 function syncFocusedStreamVolume(): void {
   const stream = streams.find((candidate) => candidate.id === selectedStreamId)
   if (!stream || stream.local) return
-  const value = Math.max(0, Math.min(200, Number(focusedStreamVolumeInput.value) || 0)) / 100
+  const value = volumeSliderPercent(focusedStreamVolumeInput) / 100
   streamVolumes.set(stream.participantId, value)
   focusedStreamVolumeValue.value = `${Math.round(value * 100)}%`
   focusedStreamVolumeValue.textContent = focusedStreamVolumeValue.value
@@ -868,6 +940,7 @@ function renderGrid(active: boolean): void {
     return compareParticipants(left, right)
   })
   const tileOrder = orderedParticipants.map((person) => person.id)
+  const voiceGuildId = zodiak.store.channel(currentRoom)?.guild_id
   for (const participant of orderedParticipants) {
     const stream = visibleStreams.find((candidate) => candidate.participantId === participant.id)
     const tile = Object.assign(document.createElement('article'), { className: 'grid-tile' })
@@ -897,15 +970,16 @@ function renderGrid(active: boolean): void {
         mute.addEventListener('click', (event) => { event.stopPropagation(); muteStream(stream, !stream.muted) })
         audioControls.addEventListener('pointerdown', (event) => event.stopPropagation())
         audioControls.addEventListener('click', (event) => event.stopPropagation())
-        const volume = Object.assign(document.createElement('input'), { type: 'range', className: 'grid-tile-volume', min: '0', max: '200', value: String(Math.round((streamVolumes.get(stream.participantId) ?? 1) * 100)) })
+        const percent = Math.round((streamVolumes.get(stream.participantId) ?? 1) * 100)
+        const volume = volumeSlider(Object.assign(document.createElement('input'), { type: 'range', className: 'grid-tile-volume' }), percent)
         volume.id = `stream-volume-${stream.id}`
         volume.setAttribute('aria-label', `Volume for ${stream.participantName}`)
-        volume.title = `Volume for ${stream.participantName}: ${volume.value}%`
-        const volumeValue = Object.assign(document.createElement('output'), { className: 'grid-tile-volume-value', value: `${volume.value}%` })
+        volume.title = `Volume for ${stream.participantName}: ${percent}%`
+        const volumeValue = Object.assign(document.createElement('output'), { className: 'grid-tile-volume-value', value: `${percent}%` })
         volumeValue.setAttribute('for', volume.id)
         const updateVolume = (event: Event) => {
           event.stopPropagation()
-          const value = Math.max(0, Math.min(200, Number((event.currentTarget as HTMLInputElement).value) || 0)) / 100
+          const value = volumeSliderPercent(event.currentTarget as HTMLInputElement) / 100
           streamVolumes.set(stream.participantId, value)
           const input = event.currentTarget as HTMLInputElement
           input.title = `Volume for ${stream.participantName}: ${Math.round(value * 100)}%`
@@ -913,7 +987,6 @@ function renderGrid(active: boolean): void {
           changeStreamVolume(stream, value)
         }
         volume.addEventListener('input', updateVolume)
-        fineTuneOnWheel(volume)
         volume.addEventListener('click', (event) => event.stopPropagation())
         audioControls.append(volume, volumeValue, mute)
         const hideControls = Object.assign(document.createElement('div'), { className: 'grid-stream-hide-control' })
@@ -943,9 +1016,13 @@ function renderGrid(active: boolean): void {
     } else {
       tile.classList.add('is-participant')
       tile.style.setProperty('--avatar-hue', String(avatarHue(participant.name)))
-      tile.append(makeAvatar(participant.name))
+      const avatar = makeAvatar(participant.name)
+      linkProfile(avatar, participant.id, voiceGuildId)
+      tile.append(avatar)
     }
-    tile.append(Object.assign(document.createElement('span'), { className: 'grid-tile-label', textContent: participant.name, title: participant.local ? 'You' : participant.name }))
+    const label = Object.assign(document.createElement('span'), { className: 'grid-tile-label', textContent: participant.name, title: participant.local ? 'You' : participant.name })
+    linkProfile(label, participant.id, voiceGuildId)
+    tile.append(label)
     tiles.append(tile)
   }
   streamGrid.replaceChildren(tiles)
@@ -1043,11 +1120,15 @@ function renderMembers(): void {
     if (leftStreaming !== rightStreaming) return leftStreaming ? -1 : 1
     return compareParticipants(left, right)
   })
+  const voiceGuildId = zodiak.store.channel(currentRoom)?.guild_id
   for (const participant of orderedParticipants) {
     const member = Object.assign(document.createElement('div'), { className: 'member' })
     member.dataset.participantId = participant.id
-    member.append(makeAvatar(participant.name))
-    member.append(Object.assign(document.createElement('span'), { className: 'member-name', textContent: participant.name }))
+    const avatar = makeAvatar(participant.name)
+    const name = Object.assign(document.createElement('span'), { className: 'member-name', textContent: participant.name })
+    linkProfile(avatar, participant.id, voiceGuildId)
+    linkProfile(name, participant.id, voiceGuildId)
+    member.append(avatar, name)
     if (streams.some((stream) => stream.participantId === participant.id)) {
       const live = Object.assign(document.createElement('span'), { className: 'member-live', textContent: 'LIVE' })
       live.setAttribute('aria-label', `${participant.name} is sharing a screen`)
@@ -1138,7 +1219,7 @@ function syncParticipantAudio(): void {
   const state = voiceState.participants.find(person => person.id === participantAudioId)
   const value = Math.round((state?.volume ?? 1) * 100)
   participantAudio.setAttribute('aria-label', `Audio for ${participant.name}`)
-  participantAudioSlider.value = String(value)
+  setVolumeSlider(participantAudioSlider, value)
   participantAudioSlider.setAttribute('aria-label', `Volume for ${participant.name}`)
   participantAudioSlider.title = `Volume for ${participant.name}: ${value}%`
   participantAudioValue.value = `${value}%`
@@ -1743,10 +1824,15 @@ function renderParticipantTiles(active: boolean): void {
   if (participantGrid.dataset.signature === signature) return
   participantGrid.dataset.signature = signature
   participantGrid.style.setProperty('--participant-rows', String(Math.ceil(participants.length / 2)))
+  const voiceGuildId = zodiak.store.channel(currentRoom)?.guild_id
   participantGrid.replaceChildren(...participants.map((participant) => {
     const tile = Object.assign(document.createElement('article'), { className: 'participant-tile' })
     tile.style.setProperty('--avatar-hue', String(avatarHue(participant.name)))
-    tile.append(makeAvatar(participant.name), Object.assign(document.createElement('span'), { className: 'participant-name', textContent: participant.name, title: participant.local ? 'You' : participant.name }))
+    const avatar = makeAvatar(participant.name)
+    const name = Object.assign(document.createElement('span'), { className: 'participant-name', textContent: participant.name, title: participant.local ? 'You' : participant.name })
+    linkProfile(avatar, participant.id, voiceGuildId)
+    linkProfile(name, participant.id, voiceGuildId)
+    tile.append(avatar, name)
     return tile
   }))
 }

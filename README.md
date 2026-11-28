@@ -28,6 +28,10 @@ Both versions update themselves from GitHub Releases.
 
 - [Run from source](docs/run-from-source.md)
 
+## Changelog
+
+[CHANGELOG.md](CHANGELOG.md) lists every release. Add user-facing changes under `## [Unreleased]` as you go; when releasing, rename it to `## [X.Y.Z] - YYYY-MM-DD` matching `VERSION` and start a new empty `Unreleased`. The release workflow and `npm run release` fail without that section (`npm run changelog:check`), and the app shows it in its "What's new" window after updating.
+
 ## Screenshot
 
 <img width="1920" height="1032" alt="zodiak_OqYoc5MnII" src="https://github.com/user-attachments/assets/92bdeaa6-db57-487a-97d9-5f5329e378b1" />

@@ -206,9 +206,10 @@ async function guest(win) {
     const hostId = await js(`document.querySelector('#members-list .member .member-voice-mute').closest('.member').dataset.participantId`)
     await js(`document.querySelector('#members-list .member .member-voice-mute').click()`)
     await until('the volume popup', `document.querySelector('#participant-audio').matches(':popover-open')`, 5_000)
-    await js(`(() => { const s = document.querySelector('#participant-audio-volume'); s.value = '60'; s.dispatchEvent(new Event('input')) })()`)
+    // Volume sliders run on a 0–1000 track: position = 1000 * sqrt(percent / 200).
+    await js(`(() => { const s = document.querySelector('#participant-audio-volume'); s.value = '548'; s.dispatchEvent(new Event('input')) })()`)
     const streamSlider = `document.querySelector('.grid-tile-volume') || document.querySelector('#focused-stream-volume-input')`
-    await js(`(() => { const s = ${streamSlider}; s.value = '140'; s.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await js(`(() => { const s = ${streamSlider}; s.value = '837'; s.dispatchEvent(new Event('input', { bubbles: true })) })()`)
     await until('the settings on the server', `window.zodiak.request({ method: 'GET', path: '/v1/users/@me/settings' }).then(r => {
       const host = r.ok && r.value.people.find(p => p.user_id === ${JSON.stringify(hostId)})
       return Boolean(host) && Math.abs(host.voice_volume - 0.6) < 0.001 && Math.abs(host.stream_volume - 1.4) < 0.001

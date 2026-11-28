@@ -116,7 +116,7 @@ export class RoomVoice {
     this.sync()
   }
 
-  /** Speaking indicators are not watched while minimized or while a game has focus; stop polling the analysers. */
+  /** Speaking indicators are not shown while the window is minimized or hidden; stop polling the analysers. */
   setVisible(visible: boolean): void {
     if (this.visible === visible || this.closed) return
     this.visible = visible

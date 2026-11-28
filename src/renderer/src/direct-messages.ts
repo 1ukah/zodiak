@@ -1,7 +1,7 @@
 import type { DirectMessage, Id } from '../../shared/protocol'
 import { icon, labelButton } from './icons'
-
-export const CHAT_MAX_LENGTH = 2_000
+import { linkProfile } from './zodiak/profile'
+import { ComposerLimit } from './zodiak/message-limit'
 
 export interface ChatMessage {
   id: string
@@ -62,6 +62,12 @@ export class DirectMessages {
   private input = el('chat-input') as HTMLTextAreaElement
   private send = el('chat-send') as HTMLButtonElement
   private error = el('chat-error')
+  private limit = new ComposerLimit(
+    this.input,
+    message => { if (message !== null) this.error.textContent = message; this.error.hidden = message === null },
+    () => this.syncComposer(),
+    value => value.trim(),
+  )
   private jump = el('chat-jump') as HTMLButtonElement
   private bubbleHost = el('chat-bubbles')
   private conversations = new Map<string, Conversation>()
@@ -82,7 +88,7 @@ export class DirectMessages {
       const conversation = this.current()
       if (conversation) conversation.draft = this.input.value
       this.resizeInput(); this.syncComposer()
-      this.error.hidden = true
+      if (!this.limit.coolingDown) this.error.hidden = true
     })
     this.input.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void this.submit() }
@@ -137,6 +143,7 @@ export class DirectMessages {
     this.active = null
     this.sending = false
     this.input.value = ''
+    this.limit.reset()
     this.error.hidden = true
     this.log.replaceChildren()
     this.clearBubbles(); this.sync(); this.hooks.onUnread()
@@ -198,6 +205,7 @@ export class DirectMessages {
     this.saveScroll()
     this.active = id
     this.input.value = this.conversations.get(id)!.draft
+    this.limit.update()
     this.error.hidden = true
     this.resizeInput()
     this.sync()
@@ -234,7 +242,7 @@ export class DirectMessages {
     const conversation = this.current()
     const peerGone = Boolean(conversation) && !this.hooks.nameOf(conversation!.id)
     this.input.disabled = !conversation || !this.connected || peerGone || this.sending
-    this.send.disabled = this.input.disabled || !this.input.value.trim()
+    this.send.disabled = this.input.disabled || !this.input.value.trim() || this.limit.blocked()
     this.input.placeholder = !conversation ? '' : !this.connected ? 'Reconnecting…' : peerGone ? 'You no longer share a server with this person' : `Message @${conversation.name}`
     this.input.setAttribute('aria-label', this.input.placeholder || 'Message')
   }
@@ -326,6 +334,7 @@ export class DirectMessages {
       const head = document.createElement('header'); head.className = 'chat-message-head'
       const name = Object.assign(document.createElement('span'), { className: 'chat-sender', textContent: message.senderName })
       const timestamp = Object.assign(document.createElement('time'), { textContent: time.format(message.timestamp), dateTime: new Date(message.timestamp).toISOString(), title: new Date(message.timestamp).toLocaleString() })
+      linkProfile(avatar, message.senderId); linkProfile(name, message.senderId)
       head.append(name, timestamp); body.append(head); group.append(avatar, body); this.log.append(group)
     }
     const content = document.createElement('div'); content.className = 'chat-message-text'; content.dataset.messageId = message.id
@@ -345,17 +354,16 @@ export class DirectMessages {
   private async submit(): Promise<void> {
     const text = this.input.value.trim()
     const conversation = this.current()
-    if (!text || !conversation || this.sending || this.input.disabled) return
-    if (text.length > CHAT_MAX_LENGTH) { this.error.textContent = `Maximum ${CHAT_MAX_LENGTH} characters.`; this.error.hidden = false; return }
+    if (!text || !conversation || this.sending || this.input.disabled || !this.limit.check()) return
     this.sending = true; this.error.hidden = true; this.syncComposer()
     try {
       const message = await this.hooks.send(conversation.id, text, crypto.randomUUID())
       conversation.draft = ''
-      if (conversation.id === this.active) { this.input.value = ''; this.resizeInput() }
+      if (conversation.id === this.active) { this.input.value = ''; this.resizeInput(); this.limit.update() }
       this.receive(message)
       if (conversation.id === this.active) this.scrollToBottom()
     } catch (error) {
-      this.error.textContent = error instanceof Error ? error.message : 'Could not send. Try again.'; this.error.hidden = false
+      if (!this.limit.handle(error)) { this.error.textContent = error instanceof Error ? error.message : 'Could not send. Try again.'; this.error.hidden = false }
     } finally {
       this.sending = false; this.syncComposer(); if (this.isShown()) this.input.focus()
     }

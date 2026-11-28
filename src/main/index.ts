@@ -5,7 +5,7 @@ import { channels, shareBitrateRangeFor, supportsShareQuality, type CaptureAccel
 import { armCapture, cancelCapture, listSources, registerCaptureHandler, validateCaptureRequest } from './capture'
 import { getPlatformCapabilities } from './platform'
 import { startSystemAudio, stopSystemAudio, systemAudioAvailable } from './system-audio'
-import { hardwareAccelerationEnabledSync, loadConfig, saveConfig } from './config'
+import { hardwareAccelerationEnabledSync, loadConfig, markVersionSeen, saveConfig } from './config'
 import { removeLegacyData } from './legacy-data'
 import { isRecord } from './parse'
 import { settle } from './result'
@@ -348,6 +348,11 @@ function registerIpc(): void {
     if (typeof paused === 'boolean') pauseKeybinds(paused)
   })
   ipcMain.handle(channels.relaunchApp, () => { app.relaunch(); app.quit() })
+  ipcMain.handle(channels.takeWhatsNew, async () => {
+    const current = app.getVersion()
+    const previous = await markVersionSeen(current)
+    return previous === undefined || previous === current ? null : { current, previous }
+  })
   ipcMain.handle(channels.checkForUpdates, (_event, channel: unknown) => settle(async () => {
     await (await loadUpdater()).requestUpdateCheck(true, channel)
     return true as const

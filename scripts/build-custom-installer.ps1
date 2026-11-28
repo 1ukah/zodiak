@@ -46,6 +46,8 @@ if ($Publish) {
   if ($LASTEXITCODE -ne 0) { throw "Push tag v$displayVersion before publishing." }
   $sourceCommit = & git -C $projectRoot rev-parse HEAD
   if ($tagCommit -ne $sourceCommit) { throw "Tag v$displayVersion must match the source being packaged." }
+  & node (Join-Path $projectRoot 'scripts/check-changelog.cjs')
+  if ($LASTEXITCODE -ne 0) { throw "Add a CHANGELOG.md section for $displayVersion before publishing." }
 }
 
 Push-Location $projectRoot

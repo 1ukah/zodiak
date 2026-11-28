@@ -20,6 +20,7 @@
     "start": "electron-vite preview",
     "build:system-audio-capture": "dotnet publish native/system-audio-capture/SystemAudioCapture.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o native/system-audio-capture/publish",
     "version:sync": "node scripts/sync-version.cjs",
+    "changelog:check": "node scripts/check-changelog.cjs",
     "protocol:sync": "node scripts/sync-protocol.cjs",
     "test:unit": "vitest run",
     "pack": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-custom-installer.ps1",

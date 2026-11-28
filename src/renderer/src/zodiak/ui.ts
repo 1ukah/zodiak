@@ -4,6 +4,7 @@ import { makeAvatar } from '../avatar'
 import { icon, labelButton } from '../icons'
 import { api, errorText } from './api'
 import { mentionsUser } from './mentions'
+import { linkProfile } from './profile'
 import { ZodiakStore } from './store'
 import { TextChannelView } from './text-view'
 
@@ -90,6 +91,9 @@ export class ZodiakUi {
   private readonly text: TextChannelView
   private channelDialogTarget: { guildId: Id; kind: ChannelKind; channel?: Channel } | null = null
   private confirmAction: (() => Promise<void>) | null = null
+  /** The invite the invite dialog shows; `null` while it offers the create form. */
+  private shownInvite: Invite | null = null
+  private inviteTimer: number | null = null
   /** A private conversation is open in the chat area instead of the text channel. */
   private conversationOpen = false
 
@@ -247,6 +251,14 @@ export class ZodiakUi {
   voiceChanged(): void {
     if (!this.bridge.currentVoiceChannel() && !this.joiningVoice && this.view === 'voice') this.view = 'text'
     this.render()
+  }
+
+  /** Returns to the current call's stage, switching servers if needed. */
+  showVoice(): void {
+    const voice = this.store.channel(this.bridge.currentVoiceChannel())
+    if (!voice) return
+    this.selectGuild(voice.guild_id)
+    void this.selectChannel(voice)
   }
 
   // ---- Session ----
@@ -456,8 +468,16 @@ export class ZodiakUi {
         avatar.removeAttribute('aria-hidden')
         avatar.setAttribute('role', 'img')
         avatar.setAttribute('aria-label', online ? 'Online' : 'Offline')
-        row.append(avatar, Object.assign(document.createElement('span'), { className: 'member-row-name', textContent: name }))
-        if (member.user.id === snapshot.guild.owner_id) row.append(Object.assign(document.createElement('span'), { className: 'member-owner', textContent: 'Owner' }))
+        const rowName = Object.assign(document.createElement('span'), { className: 'member-row-name', textContent: name })
+        linkProfile(avatar, member.user.id, snapshot.guild.id)
+        linkProfile(rowName, member.user.id, snapshot.guild.id)
+        row.append(avatar, rowName)
+        if (member.user.id === snapshot.guild.owner_id) {
+          const crown = Object.assign(document.createElement('span'), { className: 'member-owner', title: 'Owner', innerHTML: icon('crown') })
+          crown.setAttribute('role', 'img')
+          crown.setAttribute('aria-label', 'Owner')
+          row.append(crown)
+        }
         if (member.user.id !== this.store.user?.id) {
           const message = Object.assign(document.createElement('button'), { type: 'button', className: 'icon-button member-row-message', innerHTML: icon('chat') })
           labelButton(message, `Message ${name}`)
@@ -542,7 +562,11 @@ export class ZodiakUi {
       const member = Object.assign(document.createElement('div'), { className: 'member' })
       member.setAttribute('role', 'listitem')
       const name = this.store.memberName(snapshot.guild.id, participant.user_id) ?? 'Unknown'
-      member.append(makeAvatar(name), Object.assign(document.createElement('span'), { className: 'member-name', textContent: name }))
+      const avatar = makeAvatar(name)
+      const memberName = Object.assign(document.createElement('span'), { className: 'member-name', textContent: name })
+      linkProfile(avatar, participant.user_id, snapshot.guild.id)
+      linkProfile(memberName, participant.user_id, snapshot.guild.id)
+      member.append(avatar, memberName)
       if (participant.streaming) member.append(Object.assign(document.createElement('span'), { className: 'member-live', textContent: 'LIVE' }))
       const local = participant.user_id === this.store.user?.id
       const actions = Object.assign(document.createElement('div'), { className: `member-actions${local ? ' member-actions-local' : ''}` })
@@ -615,6 +639,18 @@ export class ZodiakUi {
     el('guild-invite', HTMLButtonElement).addEventListener('click', () => void this.openInvite())
     el('invite-copy', HTMLButtonElement).addEventListener('click', () => void this.copyInvite())
     el('invite-form', HTMLFormElement).addEventListener('submit', (event) => { event.preventDefault(); void this.createInvite() })
+    el('invite-delete', HTMLButtonElement).addEventListener('click', () => {
+      const invite = this.shownInvite
+      if (!invite) return
+      this.confirm('Delete invite', 'Are you sure you want to delete this invite?', 'Yes', async () => {
+        await api('DELETE', `/v1/invites/${invite.code}`).catch((error) => {
+          // Already expired or deleted elsewhere: it is gone either way.
+          if ((error as { status?: number }).status !== 404) throw error
+        })
+        if (this.shownInvite?.code === invite.code) this.showInvite(null)
+      }, 'No')
+    })
+    el('invite-dialog', HTMLDialogElement).addEventListener('close', () => this.clearInviteTimer())
 
     el('guild-settings', HTMLButtonElement).addEventListener('click', () => this.openGuildSettings())
     el('guild-settings-form', HTMLFormElement).addEventListener('submit', (event) => { event.preventDefault(); void this.renameGuild() })
@@ -622,9 +658,9 @@ export class ZodiakUi {
       const snapshot = this.store.guild(this.guildId)
       if (!snapshot) return
       el('guild-settings-dialog', HTMLDialogElement).close()
-      this.confirm('Delete server', `Delete “${snapshot.guild.name}”? All channels and messages are lost.`, 'Delete', async () => {
+      this.confirm('Delete server', `Are you sure you want to delete “${snapshot.guild.name}”?`, 'Yes', async () => {
         await api('DELETE', `/v1/guilds/${snapshot.guild.id}`)
-      })
+      }, 'No')
     })
     el('guild-leave', HTMLButtonElement).addEventListener('click', () => {
       const snapshot = this.store.guild(this.guildId)
@@ -640,9 +676,9 @@ export class ZodiakUi {
       const channel = this.channelDialogTarget?.channel
       if (!channel) return
       el('channel-dialog', HTMLDialogElement).close()
-      this.confirm('Delete channel', `Delete “${channel.name}”?${channel.kind === 'text' ? ' All its messages are lost.' : ''}`, 'Delete', async () => {
+      this.confirm('Delete channel', `Are you sure you want to delete “${channel.name}”?`, 'Yes', async () => {
         await api('DELETE', `/v1/channels/${channel.id}`)
-      })
+      }, 'No')
     })
 
     el('confirm-action', HTMLButtonElement).addEventListener('click', () => void this.runConfirm())
@@ -685,24 +721,29 @@ export class ZodiakUi {
     }
   }
 
-  /** Shows the server's newest working invite, or creates one when there is none. */
+  /** Shows the server's newest working invite, or the form to create one when there is none. */
   private async openInvite(): Promise<void> {
     const guildId = this.guildId
     if (!guildId) return
     const note = el('invite-note', HTMLParagraphElement)
-    this.showInvite(null)
+    this.clearInviteTimer()
+    this.shownInvite = null
+    el('invite-code-row', HTMLDivElement).hidden = true
+    el('invite-form', HTMLFormElement).hidden = true
+    el('invite-details', HTMLParagraphElement).textContent = 'Loading invite…'
     clearNote(note)
     el('invite-dialog', HTMLDialogElement).showModal()
     try {
       const current = await api<Invite | null>('GET', `/v1/guilds/${guildId}/invites/current`).catch((error) => {
-        // Servers before the current-invite route answer 404; create one as before.
+        // Servers before the current-invite route answer 404; they get the create form.
         if ((error as { status?: number }).status === 404) return null
         throw error
       })
-      if (this.guildId !== guildId) return
-      if (current) this.showInvite(current)
-      else await this.createInvite()
-    } catch (error) { showNote(note, errorText(error)) }
+      if (this.guildId === guildId) this.showInvite(current)
+    } catch (error) {
+      if (this.guildId === guildId) this.showInvite(null)
+      showNote(note, errorText(error))
+    }
   }
 
   private async createInvite(): Promise<void> {
@@ -727,12 +768,27 @@ export class ZodiakUi {
     }
   }
 
+  /** Shows the invite until it expires, or the create form when `invite` is null. */
   private showInvite(invite: Invite | null): void {
+    this.clearInviteTimer()
+    this.shownInvite = invite
     const code = el('invite-code', HTMLInputElement)
     code.value = invite?.code ?? ''
-    el('invite-copy', HTMLButtonElement).disabled = !invite
-    el('invite-details', HTMLParagraphElement).textContent = invite ? inviteDetails(invite) : 'Loading invite…'
-    if (invite) code.select()
+    el('invite-code-row', HTMLDivElement).hidden = !invite
+    el('invite-form', HTMLFormElement).hidden = !!invite
+    // The API lets the owner and the invite's creator delete it.
+    el('invite-delete', HTMLButtonElement).hidden = !invite || !(this.store.isOwner(invite.guild_id) || invite.creator_id === this.store.user?.id)
+    el('invite-details', HTMLParagraphElement).textContent = invite ? inviteDetails(invite) : 'There is no working invite. Create one to share this server.'
+    if (!invite) return
+    code.select()
+    const left = invite.expires_at ? Date.parse(invite.expires_at) - Date.now() : Infinity
+    // setTimeout cannot wait longer than 2^31 - 1 ms (about 24 days).
+    if (left < 2 ** 31 - 1) this.inviteTimer = window.setTimeout(() => this.showInvite(null), Math.max(0, left))
+  }
+
+  private clearInviteTimer(): void {
+    if (this.inviteTimer !== null) window.clearTimeout(this.inviteTimer)
+    this.inviteTimer = null
   }
 
   private async copyInvite(): Promise<void> {
@@ -752,7 +808,8 @@ export class ZodiakUi {
     const snapshot = this.store.guild(this.guildId)
     if (!snapshot) return
     const owner = this.store.isOwner(snapshot.guild.id)
-    el('guild-owner-settings', HTMLDivElement).hidden = !owner
+    el('guild-owner-settings', HTMLLabelElement).hidden = !owner
+    el('guild-save', HTMLButtonElement).hidden = !owner
     el('guild-delete', HTMLButtonElement).hidden = !owner
     el('guild-leave', HTMLButtonElement).hidden = owner
     el('guild-rename', HTMLInputElement).value = snapshot.guild.name
@@ -801,10 +858,11 @@ export class ZodiakUi {
     } catch (error) { showNote(note, errorText(error)) }
   }
 
-  private confirm(title: string, message: string, action: string, run: () => Promise<void>): void {
+  private confirm(title: string, message: string, action: string, run: () => Promise<void>, cancel = 'Cancel'): void {
     el('confirm-title', HTMLHeadingElement).textContent = title
     el('confirm-message', HTMLParagraphElement).textContent = message
     el('confirm-action', HTMLButtonElement).textContent = action
+    el('confirm-cancel', HTMLButtonElement).textContent = cancel
     clearNote(el('confirm-note', HTMLParagraphElement))
     this.confirmAction = run
     el('confirm-dialog', HTMLDialogElement).showModal()

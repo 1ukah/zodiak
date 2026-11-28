@@ -59,6 +59,7 @@ const api = {
     return () => ipcRenderer.removeListener(channels.restartRequired, wrapped)
   },
   relaunchApp: () => ipcRenderer.invoke(channels.relaunchApp),
+  takeWhatsNew: () => ipcRenderer.invoke(channels.takeWhatsNew),
   onKeybind: (listener) => {
     const wrapped = (_event: Electron.IpcRendererEvent, action: unknown): void => {
       if (action === 'mute' || action === 'deafen') listener(action)

@@ -62,9 +62,10 @@ export class MediaSignal {
         let frame: MediaServerFrame
         try { frame = JSON.parse(event.data) as MediaServerFrame } catch { return }
         if (frame.op === 'pong') return
+        // Forward first: the renderer reads the reason and `retry` from the frame.
+        this.handlers.onFrame(frame)
         if (frame.op === 'joined') settle({ ok: true, value: true })
         if (frame.op === 'error') settle({ ok: false, status: 0, error: frame.message })
-        this.handlers.onFrame(frame)
       })
       socket.addEventListener('close', () => {
         if (socket !== this.socket) return

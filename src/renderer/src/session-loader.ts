@@ -49,6 +49,7 @@ export function watchStream(...args: Parameters<Engine['watchStream']>) { engine
 export function hideStream(...args: Parameters<Engine['hideStream']>) { engine?.hideStream(...args) }
 export function setGridVideos(...args: Parameters<Engine['setGridVideos']>) { engine?.setGridVideos(...args) }
 export function setStageVideoVisible(...args: Parameters<Engine['setStageVideoVisible']>) { engine?.setStageVideoVisible(...args) }
+export function setBubbleVideo(...args: Parameters<Engine['setBubbleVideo']>) { engine?.setBubbleVideo(...args) }
 export function setStreamMuted(...args: Parameters<Engine['setStreamMuted']>) { engine?.setStreamMuted(...args) }
 export function setStreamVolume(...args: Parameters<Engine['setStreamVolume']>) { engine?.setStreamVolume(...args) }
 export function setRemoteAudioVolume(value: number) { volume = value; engine?.setRemoteAudioVolume(value) }

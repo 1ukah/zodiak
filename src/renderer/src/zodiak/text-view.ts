@@ -3,6 +3,8 @@ import { makeAvatar } from '../avatar'
 import { icon, labelButton } from '../icons'
 import { api, errorText } from './api'
 import { MentionAutocomplete, mentionsUser, withMentions } from './mentions'
+import { ComposerLimit, MESSAGE_INPUT_CAP, MESSAGE_MAX, messageLength, overLimitText, rateLimitText, rateLimitWait } from './message-limit'
+import { linkProfile } from './profile'
 import type { ZodiakStore } from './store'
 
 const PAGE = 50
@@ -49,8 +51,10 @@ export class TextChannelView {
   private readonly form = el('text-form', HTMLFormElement)
   private readonly input = el('text-input', HTMLTextAreaElement)
   private readonly note = el('text-note', HTMLParagraphElement)
+  private readonly sendButton = el('text-send', HTMLButtonElement)
   private readonly title = el('text-title', HTMLHeadingElement)
   private readonly mentions: MentionAutocomplete
+  private readonly limit: ComposerLimit
 
   constructor(private readonly store: ZodiakStore, private readonly confirm: Confirm) {
     // Registered before the send handler below, so Enter can pick a suggestion first.
@@ -64,7 +68,12 @@ export class TextChannelView {
     this.input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void this.send() }
     })
-    this.input.addEventListener('input', () => this.resize())
+    this.limit = new ComposerLimit(
+      this.input,
+      (message) => { if (message === null) this.note.hidden = true; else this.showError(message) },
+      () => this.syncSend(),
+    )
+    this.input.addEventListener('input', () => { this.resize(); this.syncSend() })
     this.log.addEventListener('scroll', () => { if (this.log.scrollTop < 120) void this.loadOlder() })
   }
 
@@ -118,9 +127,10 @@ export class TextChannelView {
   private async send(): Promise<void> {
     const channelId = this.channelId
     const content = this.input.value
-    if (!channelId || !content.trim()) return
+    if (!channelId || !content.trim() || !this.limit.check()) return
     this.input.value = ''
     this.resize()
+    this.limit.update()
     this.note.hidden = true
     try {
       const message = await api<Message>('POST', `/v1/channels/${channelId}/messages`, { content })
@@ -129,8 +139,14 @@ export class TextChannelView {
     } catch (error) {
       if (!this.input.value) this.input.value = content
       this.resize()
-      this.showError(errorText(error))
+      this.limit.update()
+      if (!this.limit.handle(error)) this.showError(errorText(error))
     }
+    this.syncSend()
+  }
+
+  private syncSend(): void {
+    this.sendButton.disabled = this.limit.blocked()
   }
 
   private showError(message: string): void {
@@ -169,10 +185,13 @@ export class TextChannelView {
       if (!grouped) {
         const group = Object.assign(document.createElement('article'), { className: 'chat-message-group' })
         const avatar = makeAvatar(message.author.display_name, 'chat-avatar')
+        const sender = Object.assign(document.createElement('span'), { className: 'chat-sender', textContent: message.author.display_name, title: `@${message.author.username}` })
+        linkProfile(avatar, message.author.id, message.guild_id)
+        linkProfile(sender, message.author.id, message.guild_id)
         body = Object.assign(document.createElement('div'), { className: 'chat-message-body' })
         const head = Object.assign(document.createElement('header'), { className: 'chat-message-head' })
         head.append(
-          Object.assign(document.createElement('span'), { className: 'chat-sender', textContent: message.author.display_name, title: `@${message.author.username}` }),
+          sender,
           Object.assign(document.createElement('time'), { dateTime: message.created_at, textContent: time.format(at) }),
         )
         body.append(head)
@@ -222,7 +241,7 @@ export class TextChannelView {
   }
 
   private editor(message: Message): HTMLElement {
-    const editor = Object.assign(document.createElement('textarea'), { className: 'text-edit', value: message.content, maxLength: 2000, rows: 2 })
+    const editor = Object.assign(document.createElement('textarea'), { className: 'text-edit', value: message.content, maxLength: MESSAGE_INPUT_CAP, rows: 2 })
     editor.setAttribute('aria-label', 'Edit message')
     const hint = Object.assign(document.createElement('p'), { className: 'text-edit-hint', textContent: 'Enter to save · Esc to cancel' })
     const wrap = document.createElement('div')
@@ -234,10 +253,16 @@ export class TextChannelView {
         event.preventDefault()
         const content = editor.value
         if (!content.trim() || content === message.content) { cancel(); return }
+        const length = messageLength(content)
+        if (length > MESSAGE_MAX) { hint.textContent = overLimitText(length); return }
         editor.disabled = true
         void api<Message>('PATCH', `/v1/channels/${message.channel_id}/messages/${message.id}`, { content })
           .then((updated) => { this.editing = null; this.store.upsertMessage(updated) })
-          .catch((error) => { editor.disabled = false; hint.textContent = errorText(error) })
+          .catch((error) => {
+            editor.disabled = false
+            const wait = rateLimitWait(error)
+            hint.textContent = wait === null ? errorText(error) : rateLimitText(wait)
+          })
       }
     })
     requestAnimationFrame(() => { editor.focus(); editor.setSelectionRange(editor.value.length, editor.value.length) })

@@ -1,4 +1,5 @@
 import type { MediaParticipant, MediaServerFrame, PublishedTrack, SubscribedTrack, TrackSource } from '../../../shared/protocol'
+import { VoiceError } from './voice-error'
 
 export interface RemoteTrack {
   userId: string
@@ -10,7 +11,8 @@ export interface RemoteTrack {
 export interface ConnectionEvents {
   onParticipants: (participants: MediaParticipant[]) => void
   onTracks: (tracks: RemoteTrack[]) => void
-  onClosed: (reason: string) => void
+  /** `retry`: the network failed, so joining again may work. */
+  onClosed: (reason: string, retry: boolean) => void
 }
 
 export interface ScreenSettings {
@@ -60,6 +62,7 @@ export class MediaConnection {
   private publishAnswer: ((sdp: string) => void) | null = null
   private unsubscribe: Array<() => void> = []
   private closed = false
+  private failure: VoiceError | null = null
   userId = ''
 
   constructor(private readonly events: ConnectionEvents) {
@@ -67,7 +70,7 @@ export class MediaConnection {
     this.subscriber.addEventListener('track', () => this.emitTracks())
     for (const pc of [this.publisher, this.subscriber]) {
       pc.addEventListener('connectionstatechange', () => {
-        if (pc.connectionState === 'failed') this.fail('The voice connection was lost.')
+        if (pc.connectionState === 'failed') this.fail('The voice connection was lost.', true)
       })
     }
   }
@@ -77,21 +80,28 @@ export class MediaConnection {
     let joined: (participants: MediaParticipant[]) => void = () => undefined
     const joinedPromise = new Promise<MediaParticipant[]>((resolve, reject) => {
       joined = resolve
-      this.abortOpen = (reason) => reject(new Error(reason))
+      this.abortOpen = reject
     })
     this.unsubscribe.push(
       media.onFrame((frame) => this.handle(frame, joined)),
-      media.onClosed((reason) => this.fail(reason)),
+      media.onClosed((reason) => this.fail(reason, true)),
     )
     const result = await media.connect(channelId)
-    if (!result.ok) { this.close(); throw new Error(result.error) }
+    if (!result.ok) {
+      // An `error` frame arrives before the failed result and names the real reason.
+      // Otherwise the API failed: unreachable, rate limited, or a server error may pass.
+      const status = result.status
+      const failure = this.failure ?? new VoiceError(result.error, status === 0 || status === 429 || status >= 500)
+      this.close()
+      throw failure
+    }
     this.events.onParticipants(await joinedPromise)
     this.abortOpen = null
     await this.renegotiate()
     await this.waitConnected()
   }
 
-  private abortOpen: ((reason: string) => void) | null = null
+  private abortOpen: ((error: VoiceError) => void) | null = null
 
   private handle(frame: MediaServerFrame, joined: (participants: MediaParticipant[]) => void): void {
     if (this.closed) return
@@ -109,11 +119,11 @@ export class MediaConnection {
         return
       case 'subscribe_offer':
         this.subscribeQueue = this.subscribeQueue.then(() => this.acceptOffer(frame.sdp, frame.tracks)).catch((error: unknown) => {
-          this.fail(`Could not receive media: ${error instanceof Error ? error.message : String(error)}`)
+          this.fail(`Could not receive media: ${error instanceof Error ? error.message : String(error)}`, false)
         })
         return
       case 'error':
-        this.fail(frame.message)
+        this.fail(frame.message, frame.retry)
     }
   }
 
@@ -153,7 +163,7 @@ export class MediaConnection {
       add(this.screenAudio, 'screen_audio')
       const answered = new Promise<string>((resolve, reject) => {
         this.publishAnswer = resolve
-        setTimeout(() => reject(new Error('The voice server did not answer.')), CONNECT_TIMEOUT_MS)
+        setTimeout(() => reject(new VoiceError('The voice server did not answer.', true)), CONNECT_TIMEOUT_MS)
       })
       window.zodiak.media.send({ op: 'publish', sdp: this.publisher.localDescription?.sdp ?? '', tracks })
       const sdp = await answered
@@ -167,13 +177,13 @@ export class MediaConnection {
   private waitConnected(): Promise<void> {
     return new Promise((resolve, reject) => {
       const check = () => {
-        if (this.closed) { reject(new Error('The voice connection closed.')); return true }
+        if (this.closed) { reject(this.failure ?? new VoiceError('The voice connection closed.', true)); return true }
         if (this.publisher.connectionState === 'connected' && this.subscriber.connectionState === 'connected') { resolve(); return true }
         return false
       }
       if (check()) return
       const timer = setInterval(() => { if (check()) clearInterval(timer) }, 50)
-      setTimeout(() => { clearInterval(timer); if (!check()) reject(new Error('Could not connect to the voice server.')) }, CONNECT_TIMEOUT_MS)
+      setTimeout(() => { clearInterval(timer); if (!check()) reject(new VoiceError('Could not connect to the voice server.', true)) }, CONNECT_TIMEOUT_MS)
     })
   }
 
@@ -235,12 +245,13 @@ export class MediaConnection {
     if (had && renegotiate && !this.closed) await this.renegotiate()
   }
 
-  private fail(reason: string): void {
+  private fail(reason: string, retry: boolean): void {
     if (this.closed) return
-    this.abortOpen?.(reason)
+    this.failure = new VoiceError(reason, retry)
+    this.abortOpen?.(this.failure)
     this.abortOpen = null
     this.close()
-    this.events.onClosed(reason)
+    this.events.onClosed(reason, retry)
   }
 
   close(): void {

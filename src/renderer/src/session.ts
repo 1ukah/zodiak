@@ -1,6 +1,7 @@
 import type { MediaParticipant } from '../../shared/protocol'
 import { shareBitrateFor, type SharePriority, type ShareQuality } from '../../shared/types'
 import { MediaConnection, type RemoteTrack } from './media/connection'
+import { VoiceError } from './media/voice-error'
 import { closeSystemAudio, openSystemAudioTrack } from './system-audio'
 import { RoomVoice, type VoiceSettings, type VoiceState } from './voice'
 import { MAX_PLAYBACK_VOLUME, PlaybackGain, playbackGain } from './playback-volume'
@@ -66,8 +67,11 @@ export type Presence = 'offline' | 'connecting' | 'connected' | 'reconnecting'
 
 export interface SessionHooks {
   onVoice?: (state: VoiceState) => void
-  /** Unexpected disconnects only; explicit leave never emits this. */
-  onRoomLost?: () => void
+  /**
+   * An established call dropped. Explicit leave and failed joins never emit this.
+   * `retry`: the network failed, so joining again may work.
+   */
+  onRoomLost: (reason: string, retry: boolean) => void
   onConnection: (state: Presence) => void
   onViewers: (count: number) => void
   onParticipants: (participants: RoomParticipant[]) => void
@@ -112,6 +116,8 @@ const remoteAudio = new Map<string, HTMLAudioElement>()
 const remoteAudioTracks = new Map<string, MediaStreamTrack>()
 const remoteAudioGraphs = new Map<string, RemoteAudioGraph>()
 let gridTargets = new Map<string, HTMLVideoElement>()
+/** The floating stream bubble shown over text channels. */
+let bubbleTarget: { id: string; element: HTMLVideoElement } | null = null
 let audioContext: AudioContext | null = null
 let remoteAudioVolume = 1
 let microphoneTestActive = false
@@ -136,15 +142,16 @@ export async function setVoiceDeafened(deafened: boolean): Promise<void> { await
 export function setVoiceParticipantMuted(id: string, muted: boolean): void { voice?.setParticipantMuted(id, muted) }
 export function setVoiceParticipantVolume(id: string, volume: number): void { voice?.setParticipantVolume(id, volume) }
 export function setViewerVisible(visible: boolean): void { viewerVisible = visible; applyViewerActivity() }
-/** While another app (a game) has focus, the speaking meters, statistics and the preview of your own screen pause. */
+/** While another app (a game) has focus, statistics and the preview of your own screen pause. Speaking meters keep running; they only pause while the window is hidden. */
 export function setViewerFocused(focused: boolean): void { viewerFocused = focused; applyViewerActivity() }
 
 function viewerActive(): boolean { return viewerVisible && viewerFocused }
 
 function applyViewerActivity(): void {
-  voice?.setVisible(viewerActive())
+  voice?.setVisible(viewerVisible)
   attachSelectedVideo()
   syncGridVideos()
+  syncBubbleVideo()
 }
 export function setVoiceInputLevelReporting(enabled: boolean): void { voiceInputLevelReporting = enabled; voice?.setInputLevelReporting(enabled) }
 
@@ -172,6 +179,7 @@ export async function joinRoom(args: {
   hooks = args.hooks
   localParticipantName = args.name
   hooks.onConnection('connecting')
+  let established = false
   const next: MediaConnection = new MediaConnection({
     onParticipants: (list) => {
       if (connection !== next) return
@@ -187,13 +195,14 @@ export async function joinRoom(args: {
       voice?.setTracks(tracks)
       refreshStreams()
     },
-    onClosed: (reason) => {
+    onClosed: (reason, retry) => {
       if (connection !== next) return
       connection = null
-      hooks?.onConnection('offline')
-      hooks?.onRoomLost?.()
-      hooks?.onError(reason)
       clearMedia()
+      // A failed join is reported by the error joinRoom throws.
+      if (!established) return
+      hooks?.onConnection('offline')
+      hooks?.onRoomLost(reason, retry)
     },
   })
   connection = next
@@ -201,21 +210,23 @@ export async function joinRoom(args: {
     state => { if (connection === next) hooks?.onVoice?.(state) },
     blocked => { voiceAudioBlocked = blocked; notifyAudioBlocked() },
     playbackContext)
-  voice.setVisible(viewerActive())
+  voice.setVisible(viewerVisible)
   voice.setInputLevelReporting(voiceInputLevelReporting)
   try {
     await voice.setOutputDevice(remoteAudioOutputDeviceId || 'default')
     voice.setOutputVolume(remoteAudioVolume)
     await voice.setTesting(microphoneTestActive)
     await next.open(args.channelId)
-    if (connection !== next) throw new Error('The voice connection closed.')
+    if (connection !== next) throw new VoiceError('The voice connection closed.', true)
     await voice.start()
+    if (connection !== next) throw new VoiceError('The voice connection closed.', true)
   } catch (error) {
     if (connection === next) connection = null
     next.close()
     clearMedia()
     throw error instanceof Error ? error : new Error('Could not connect')
   }
+  established = true
   hooks.onConnection('connected')
   emitParticipants()
   refreshStreams()
@@ -344,6 +355,14 @@ export function setGridVideos(next: Map<string, HTMLVideoElement>): void {
   syncGridVideos()
 }
 
+/** Shows a remote screen in the stream bubble; `null` releases the bubble's video. */
+export function setBubbleVideo(id: string | null, element: HTMLVideoElement | null): void {
+  const previous = bubbleTarget
+  bubbleTarget = id && element ? { id, element } : null
+  if (previous && previous.element !== bubbleTarget?.element) detach(previous.element)
+  syncBubbleVideo()
+}
+
 export function setStreamMuted(id: string, muted: boolean): void {
   const user = userOf(id)
   if (!user || !id.startsWith('remote:')) return
@@ -462,6 +481,7 @@ function refreshStreams(): void {
   syncRemoteAudio()
   attachSelectedVideo()
   syncGridVideos()
+  syncBubbleVideo()
   if (connection) hooks?.onStreams(streams)
 }
 
@@ -495,6 +515,14 @@ function syncGridVideos(): void {
     const local = id.startsWith('local:')
     attach(element, user && (local ? viewerActive() : watching.has(user)) ? screenTrack(user) : undefined, local)
   }
+}
+
+// Nobody sees the bubble while the window is hidden; the screen keeps arriving, so it resumes at once.
+function syncBubbleVideo(): void {
+  if (!bubbleTarget) return
+  const user = userOf(bubbleTarget.id)
+  const remote = bubbleTarget.id.startsWith('remote:')
+  attach(bubbleTarget.element, user && remote && viewerVisible && watching.has(user) ? screenTrack(user) : undefined, false)
 }
 
 function syncRemoteAudio(): void {
@@ -596,6 +624,8 @@ function clearMedia(): void {
   if (targets) detach(targets.video)
   for (const element of gridTargets.values()) detach(element)
   gridTargets.clear()
+  if (bubbleTarget) detach(bubbleTarget.element)
+  bubbleTarget = null
   participants = []
   remoteTracks = []
   selectedStreamId = null

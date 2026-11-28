@@ -92,6 +92,9 @@ async function run(win) {
   console.log('PASS The members column shows who is online and offline')
 
   await click('#guild-invite')
+  await until('the invite dialog to load', `!document.querySelector('#invite-code-row').hidden || !document.querySelector('#invite-form').hidden`)
+  // Without a working invite the dialog offers the create form first.
+  if (await js(`!document.querySelector('#invite-form').hidden`)) await click('#invite-create')
   await until('an invite code', `/^[A-Za-z0-9]{10}$/.test(document.querySelector('#invite-code').value)`)
   await shot('zodiak-02-invite.png')
   await js(`document.querySelector('#invite-dialog').close()`)

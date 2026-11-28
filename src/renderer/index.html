@@ -52,14 +52,14 @@
           <div id="text-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages" tabindex="0"></div>
           <form id="text-form">
             <p id="text-note" class="note" role="alert" hidden></p>
-            <div class="chat-composer"><textarea id="text-input" rows="1" maxlength="2000" aria-label="Message" placeholder="Message" title="Enter to send · Shift+Enter for a new line"></textarea><button id="text-send" class="icon-button" type="submit" title="Send message" aria-label="Send message"><span data-icon="send"></span></button></div>
+            <div class="chat-composer"><textarea id="text-input" rows="1" maxlength="1000" aria-label="Message" placeholder="Message" title="Enter to send · Shift+Enter for a new line"></textarea><button id="text-send" class="icon-button" type="submit" title="Send message" aria-label="Send message"><span data-icon="send"></span></button></div>
           </form>
         </div>
         <aside id="member-list" aria-label="Members"></aside>
       </div>
       <div id="chat-panel" aria-label="Private messages" hidden>
         <div class="chat-history"><div id="chat-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages" tabindex="0"></div><button id="chat-jump" class="control-button" type="button" title="Jump to new messages" aria-label="Jump to new messages" hidden><span data-icon="down"></span><span class="chat-badge" hidden></span></button></div>
-        <form id="chat-form"><p id="chat-error" class="note" role="alert" hidden></p><div class="chat-composer"><textarea id="chat-input" rows="1" maxlength="2000" aria-label="Message" placeholder="Message" title="Enter to send · Shift+Enter for a new line"></textarea><button id="chat-send" class="icon-button" type="submit" title="Send message" aria-label="Send message"><span data-icon="send"></span></button></div></form>
+        <form id="chat-form"><p id="chat-error" class="note" role="alert" hidden></p><div class="chat-composer"><textarea id="chat-input" rows="1" maxlength="1000" aria-label="Message" placeholder="Message" title="Enter to send · Shift+Enter for a new line"></textarea><button id="chat-send" class="icon-button" type="submit" title="Send message" aria-label="Send message"><span data-icon="send"></span></button></div></form>
       </div>
     </section>
     <main id="stage-wrap">
@@ -69,12 +69,13 @@
           <button id="theater" class="icon-button" type="button" title="Focus view" aria-label="Focus view" hidden><span data-icon="focus"></span></button>
           <button id="pop-out" class="icon-button" type="button" title="Pop out" aria-label="Pop out" hidden><span data-icon="popout"></span></button>
           <button id="fullscreen" class="icon-button" type="button" title="Fullscreen" aria-label="Fullscreen" hidden><span data-icon="expand"></span></button>
+          <button id="voice-member-list-toggle" class="icon-button" type="button" title="Hide members" aria-label="Hide members" aria-controls="member-list" aria-pressed="true"><span data-icon="people"></span></button>
         </div>
       </header>
       <div id="stage" class="is-idle">
         <video id="stage-video" autoplay playsinline muted></video><div id="stream-grid" aria-label="Live screen shares" hidden></div><div id="participant-grid" aria-label="Participants" hidden></div>
         <div id="waiting" role="status" aria-label="Select a room"><span data-icon="monitor"></span><p id="waiting-message" hidden></p></div>
-        <button id="focused-stream-hide" class="focused-stream-hide" type="button" title="Hide selected stream" aria-label="Hide selected stream" hidden><span data-icon="eye-off"></span></button><div id="focused-stream-volume" class="focused-stream-volume" hidden><input id="focused-stream-volume-input" type="range" min="0" max="200" value="100" title="Selected stream volume" aria-label="Selected stream volume" /><output id="focused-stream-volume-value" for="focused-stream-volume-input">100%</output><button id="focused-stream-mute" class="focused-stream-mute" type="button" title="Mute selected stream" aria-label="Mute selected stream"><span data-icon="volume"></span></button></div>
+        <button id="focused-stream-hide" class="focused-stream-hide" type="button" title="Hide selected stream" aria-label="Hide selected stream" hidden><span data-icon="eye-off"></span></button><div id="focused-stream-volume" class="focused-stream-volume" hidden><input id="focused-stream-volume-input" type="range" min="0" max="1000" value="707" title="Selected stream volume" aria-label="Selected stream volume" /><output id="focused-stream-volume-value" for="focused-stream-volume-input">100%</output><button id="focused-stream-mute" class="focused-stream-mute" type="button" title="Mute selected stream" aria-label="Mute selected stream"><span data-icon="volume"></span></button></div>
         <p id="stage-note" class="note" role="alert" data-dismissible hidden></p><aside id="stream-metrics" aria-label="Stream statistics" hidden><section id="host-metrics" class="metric-card" hidden><header><strong>Host</strong><span>Sending</span></header><dl></dl></section><section id="viewer-metrics" class="metric-card" hidden><header><strong>Viewer</strong><span>Receiving</span></header><dl></dl></section></aside>
       </div>
       <button id="exit-focus" class="icon-button" title="Exit focus (Esc)" aria-label="Exit focus" hidden><span data-icon="focus"></span></button>
@@ -109,11 +110,11 @@
   <dialog id="invite-dialog" class="dialog small-dialog" aria-labelledby="invite-title">
     <div class="dialog-content">
       <div class="panel-head"><h2 id="invite-title">Invite people</h2><button class="icon-button" type="button" data-close="invite-dialog" title="Close" aria-label="Close"><span data-icon="close"></span></button></div>
-      <p id="invite-details" class="dialog-description">Share this code.</p>
-      <div class="create-input-row invite-code-row"><input id="invite-code" type="text" readonly aria-label="Invite code" spellcheck="false" /><button id="invite-copy" class="primary icon-action" type="button" title="Copy invite code" aria-label="Copy invite code" disabled><span data-icon="copy"></span></button></div>
-      <form id="invite-form" class="invite-form">
+      <p id="invite-details" class="dialog-description">Loading invite…</p>
+      <div id="invite-code-row" class="create-input-row invite-code-row" hidden><input id="invite-code" type="text" readonly aria-label="Invite code" spellcheck="false" /><button id="invite-copy" class="primary icon-action" type="button" title="Copy invite code" aria-label="Copy invite code"><span data-icon="copy"></span></button><button id="invite-delete" class="danger icon-action" type="button" title="Delete invite" aria-label="Delete invite" hidden><span data-icon="close"></span></button></div>
+      <form id="invite-form" class="invite-form" hidden>
         <div class="quality-grid"><label class="field" for="invite-expires">Expire after<select id="invite-expires"><option value="1800">30 minutes</option><option value="3600">1 hour</option><option value="21600">6 hours</option><option value="43200">12 hours</option><option value="86400">1 day</option><option value="604800" selected>7 days</option><option value="2592000">30 days</option><option value="never">Never</option></select></label><label class="field" for="invite-max-uses">Max uses<select id="invite-max-uses"><option value="none" selected>No limit</option><option value="1">1 use</option><option value="5">5 uses</option><option value="10">10 uses</option><option value="25">25 uses</option><option value="50">50 uses</option><option value="100">100 uses</option></select></label></div>
-        <button id="invite-create" class="ghost" type="submit">Create new invite</button>
+        <button id="invite-create" class="primary" type="submit">Create invite</button>
       </form>
       <p id="invite-note" class="note" role="status" hidden></p>
     </div>
@@ -123,18 +124,15 @@
       <div class="panel-head"><h2 id="channel-dialog-title">Create channel</h2><button class="icon-button" type="button" data-close="channel-dialog" title="Close" aria-label="Close"><span data-icon="close"></span></button></div>
       <label class="field" for="channel-name">Name<input id="channel-name" type="text" maxlength="100" autocomplete="off" required /></label>
       <p id="channel-note" class="note" role="alert" hidden></p>
-      <div class="actions"><button id="channel-delete" class="danger" type="button" hidden>Delete channel</button><button id="channel-save" class="primary" type="submit">Create</button></div>
+      <div class="actions actions-split"><button id="channel-delete" class="danger" type="button" hidden>Delete channel</button><button id="channel-save" class="primary" type="submit">Create</button></div>
     </form>
   </dialog>
   <dialog id="guild-settings-dialog" class="dialog small-dialog" aria-labelledby="guild-settings-title">
     <form id="guild-settings-form" class="dialog-content">
       <div class="panel-head"><h2 id="guild-settings-title">Server settings</h2><button class="icon-button" type="button" data-close="guild-settings-dialog" title="Close" aria-label="Close"><span data-icon="close"></span></button></div>
-      <div id="guild-owner-settings">
-        <label class="field" for="guild-rename">Server name<input id="guild-rename" type="text" maxlength="100" autocomplete="off" required /></label>
-        <div class="actions"><button class="primary" type="submit">Save</button></div>
-      </div>
+      <label id="guild-owner-settings" class="field" for="guild-rename">Server name<input id="guild-rename" type="text" maxlength="100" autocomplete="off" required /></label>
       <p id="guild-settings-note" class="note" role="alert" hidden></p>
-      <div class="actions"><button id="guild-delete" class="danger" type="button">Delete server</button><button id="guild-leave" class="danger" type="button">Leave server</button></div>
+      <div class="actions actions-split"><button id="guild-delete" class="danger" type="button">Delete server</button><button id="guild-leave" class="danger" type="button">Leave server</button><button id="guild-save" class="primary" type="submit">Save</button></div>
     </form>
   </dialog>
   <dialog id="settings-dialog" class="dialog settings-dialog" aria-label="Settings">
@@ -209,7 +207,7 @@
     <div class="dialog-content delete-dialog-content">
       <div class="panel-head"><h2 id="confirm-title"></h2><button class="icon-button" data-close="confirm-dialog" title="Close" aria-label="Close"><span data-icon="close"></span></button></div>
       <p id="confirm-message" class="dialog-description"></p>
-      <p id="confirm-note" class="note" role="alert" hidden></p><div class="actions"><button class="ghost" type="button" data-close="confirm-dialog">Cancel</button><button id="confirm-action" class="danger" type="button"></button></div>
+      <p id="confirm-note" class="note" role="alert" hidden></p><div class="actions"><button id="confirm-cancel" class="ghost" type="button" data-close="confirm-dialog">Cancel</button><button id="confirm-action" class="danger" type="button"></button></div>
     </div>
   </dialog>
   <dialog id="restart-dialog" class="dialog small-dialog" aria-labelledby="restart-title" aria-describedby="restart-message">
@@ -217,6 +215,13 @@
       <div class="panel-head"><h2 id="restart-title">Restart required</h2><button class="icon-button" data-close="restart-dialog" title="Close" aria-label="Close restart prompt"><span data-icon="close"></span></button></div>
       <p id="restart-message" class="dialog-description"></p>
       <div class="actions"><button class="ghost" type="button" data-close="restart-dialog">Later</button><button id="confirm-restart" class="primary" type="button">Restart now</button></div>
+    </div>
+  </dialog>
+  <dialog id="whats-new-dialog" class="dialog whats-new-dialog" aria-labelledby="whats-new-title" aria-describedby="whats-new-version">
+    <div class="dialog-content">
+      <div class="panel-head"><div><h2 id="whats-new-title">What's new</h2><p id="whats-new-version" class="dialog-description"></p></div><button class="icon-button" type="button" data-close="whats-new-dialog" title="Close" aria-label="Close"><span data-icon="close"></span></button></div>
+      <div id="whats-new-body" class="whats-new-body"></div>
+      <div class="actions"><button class="primary" type="button" data-close="whats-new-dialog">Got it</button></div>
     </div>
   </dialog>
   <dialog id="picker" class="dialog picker-card" aria-label="Share screen">

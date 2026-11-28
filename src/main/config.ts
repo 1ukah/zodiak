@@ -146,10 +146,11 @@ export async function loadConfig(): Promise<AppConfig> {
     const raw = await readFile(configPath(), 'utf8')
     const parsed: unknown = JSON.parse(raw)
     const config = normalizeStored(parsed)
+    const seen = lastSeenVersion(parsed)
     // Versions before 2.0 saved the LiveKit server URL, API key and secret here as plain text.
     // Rewrite the file without fields this version does not use.
-    if (isRecord(parsed) && Object.keys(parsed).some(key => !(key in config))) {
-      await writeFile(configPath(), JSON.stringify(config, null, 2), 'utf8').catch(() => undefined)
+    if (isRecord(parsed) && Object.keys(parsed).some(key => !(key in config) && key !== 'lastSeenVersion')) {
+      await writeFile(configPath(), JSON.stringify(withLastSeen(config, seen), null, 2), 'utf8').catch(() => undefined)
     }
     return config
   } catch {
@@ -160,6 +161,35 @@ export async function loadConfig(): Promise<AppConfig> {
 export async function saveConfig(value: unknown): Promise<AppConfig> {
   const config = validateConfig(value)
   await mkdir(app.getPath('userData'), { recursive: true })
-  await writeFile(configPath(), JSON.stringify(config, null, 2), 'utf8')
+  const seen = lastSeenVersion(await readStored())
+  await writeFile(configPath(), JSON.stringify(withLastSeen(config, seen), null, 2), 'utf8')
   return config
+}
+
+/** The app version the user last started, kept next to the settings but owned by the main process. */
+function lastSeenVersion(stored: unknown): string | undefined {
+  return isRecord(stored) && typeof stored.lastSeenVersion === 'string' ? stored.lastSeenVersion.slice(0, 64) : undefined
+}
+
+function withLastSeen(config: AppConfig, seen: string | undefined): AppConfig & { lastSeenVersion?: string } {
+  return seen ? { ...config, lastSeenVersion: seen } : config
+}
+
+async function readStored(): Promise<unknown> {
+  try { return JSON.parse(await readFile(configPath(), 'utf8')) }
+  catch { return undefined }
+}
+
+/**
+ * Records `current` as the last seen version and returns the one seen before:
+ * `undefined` on a first install (no settings file), `null` when an older build left no record.
+ */
+export async function markVersionSeen(current: string): Promise<string | null | undefined> {
+  const stored = await readStored()
+  const previous = lastSeenVersion(stored)
+  if (previous !== current) {
+    await mkdir(app.getPath('userData'), { recursive: true })
+    await writeFile(configPath(), JSON.stringify(withLastSeen(normalizeStored(stored), current), null, 2), 'utf8')
+  }
+  return previous ?? (stored === undefined ? undefined : null)
 }

@@ -3,4 +3,4 @@ import type { Id } from "./Id";
 import type { MediaParticipant } from "./MediaParticipant";
 import type { SubscribedTrack } from "./SubscribedTrack";
 
-export type MediaServerFrame = { "op": "joined", user_id: Id, participants: Array<MediaParticipant>, } | { "op": "publish_answer", sdp: string, } | { "op": "subscribe_offer", sdp: string, tracks: Array<SubscribedTrack>, } | { "op": "participants", participants: Array<MediaParticipant>, } | { "op": "error", message: string, } | { "op": "pong" };
+export type MediaServerFrame = { "op": "joined", user_id: Id, participants: Array<MediaParticipant>, } | { "op": "publish_answer", sdp: string, } | { "op": "subscribe_offer", sdp: string, tracks: Array<SubscribedTrack>, } | { "op": "participants", participants: Array<MediaParticipant>, } | { "op": "error", message: string, retry: boolean, } | { "op": "pong" };
