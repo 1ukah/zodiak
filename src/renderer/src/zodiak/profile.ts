@@ -92,7 +92,7 @@ export class ProfileCard {
     if (user) body.append(text('p', 'profile-card-username', user.username))
 
     const facts = text('div', 'profile-card-facts')
-    facts.append(text('p', '', `Member of zodiak since ${profile ? since.format(new Date(profile.created_at)) : '…'}`))
+    facts.append(text('p', '', `Account created at ${profile ? since.format(new Date(profile.created_at)) : '…'}`))
     const snapshot = this.store.guild(guildId ?? null)
     const member = snapshot?.members.find((m) => m.user.id === userId)
     if (snapshot && member) facts.append(text('p', '', `Member of ${snapshot.guild.name} since ${since.format(new Date(member.joined_at))}`))

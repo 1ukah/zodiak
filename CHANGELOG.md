@@ -4,6 +4,29 @@ All notable changes to zodiak are listed here, newest first. Every release tag (
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-11-27
+
+Includes everything from 2.8.0, with the fixes below.
+
+### Added
+- A "What's new" window after an update lists the changes since the version you last used.
+- User profiles open when you click a name or avatar: account number (UID), when the account was created and when the user joined the server, and a button to send a message.
+- Voice channels can show the server's member list, with a toggle to hide it.
+- Server owners are marked with a crown.
+- While you read a text channel during a call, the stream you watch keeps playing in a small player you can drag to any corner; click it to return to the call.
+
+### Changed
+- Dragging a volume slider reaches every percent, including 1%.
+- The invite window keeps showing the server's working invite until it expires or is deleted; create a new one with its own expiry and use limit, or delete it with the X button. Deleting a server, channel or invite asks Yes/No first.
+- Messages can be up to 500 characters; the composer counts down the last 50. Sending too fast or repeating the same text keeps your draft and shows when you can send again.
+- The member list fills the whole right side in text and voice channels; the channel header ends where the list begins.
+- Profiles say "Account created at" instead of "Member of zodiak since".
+
+### Fixed
+- Voice reconnects on its own after a network drop, and short network hiccups no longer disconnect you from voice.
+- The speaking indicator keeps updating while zodiak is unfocused or a stream is fullscreen.
+- Voice channels no longer push the whole window right and down, leaving a gap on the left.
+
 ## [2.8.0] - 2026-11-27
 
 ### Added

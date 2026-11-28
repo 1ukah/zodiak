@@ -3,14 +3,11 @@ import { labelButton } from './icons'
 const HIDDEN_KEY = 'zodiak.voiceMembersHidden'
 
 /**
- * The server members column lives in the text view; in voice it moves next to the
- * stage. Voice keeps its own show/hide choice, saved on this device.
+ * The server members column sits right of the text channel and of the voice stage alike.
+ * Voice keeps its own show/hide choice, saved on this device.
  * Returns a sync function to call whenever the view changes.
  */
 export function createVoiceMemberColumn(): (inVoice: boolean) => void {
-  const list = document.getElementById('member-list')!
-  const textBody = list.parentElement!
-  const workspace = document.getElementById('room-workspace')!
   const toggle = document.getElementById('voice-member-list-toggle') as HTMLButtonElement
   let hidden = localStorage.getItem(HIDDEN_KEY) === 'true'
   const renderToggle = (): void => {
@@ -24,9 +21,6 @@ export function createVoiceMemberColumn(): (inVoice: boolean) => void {
     renderToggle()
   })
   renderToggle()
-  return (inVoice) => {
-    const parent = inVoice ? workspace : textBody
-    if (list.parentElement !== parent) parent.append(list)
-    document.body.classList.toggle('voice-members', inVoice)
-  }
+  // Not `voice-members`: that class styles the people listed under a voice channel.
+  return (inVoice) => document.body.classList.toggle('voice-member-column', inVoice)
 }

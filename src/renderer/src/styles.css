@@ -2549,7 +2549,7 @@ body { --room-footer-height: 61px; }
   .settings-footer { padding: 12px 16px; }
 }
 
-#stage-head { padding-left: 12px; padding-right: 12px; gap: 10px; }
+#stage-head { height: 56px; padding-left: 12px; padding-right: 12px; gap: 10px; }
 .members-heading { min-height: 34px; margin-left: 0; margin-right: 0; }
 .sidebar #members-panel { padding-top: 12px; }
 .members-heading #theater { margin-left: auto; }
@@ -2662,17 +2662,18 @@ body.view-text #text-view { display: flex; }
 .member-whisper-space { flex: none; width: 25px; height: 25px; }
 #channel-list .member-voice-status { color: #ee7885; }
 
-/* Server members on the right of text channels. */
+/* Server members: one full-height column right of the text channel or the voice stage. The
+   headers stop at the column; text and voice each keep their own toggle in their header. */
 .text-head #member-list-toggle { margin-left: auto; flex: none; }
 #member-list-toggle[aria-pressed=true] { color: var(--accent); }
 .text-body { display: flex; flex: 1; min-height: 0; }
 .text-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-#member-list { width: 240px; flex: none; overflow-y: auto; padding: 8px 8px 16px; border-left: 1px solid var(--line); background: #15161b; }
-body.members-hidden .text-body #member-list { display: none; }
-/* In voice the same column sits right of the stage, with its own toggle in the stage header. */
-body.voice-members #room-workspace { grid-template-columns: minmax(0,1fr) auto; }
-body.voice-members #member-list { min-height: 0; }
-body.voice-members.voice-members-hidden #member-list, body.theater #member-list { display: none; }
+#room-workspace { grid-template-columns: minmax(0,1fr) auto; grid-template-rows: minmax(0,1fr); }
+#text-view, #stage-wrap { grid-column: 1; grid-row: 1; }
+#member-list { grid-column: 2; grid-row: 1; width: 240px; min-height: 0; overflow-y: auto; padding: 8px 8px 16px; border-left: 1px solid var(--line); background: #15161b; }
+body:not(.view-text):not(.voice-member-column) #member-list,
+body.view-text.members-hidden #member-list, body.view-text.view-private #member-list,
+body.voice-member-column.voice-members-hidden #member-list, body.theater #member-list { display: none; }
 #voice-member-list-toggle[aria-pressed=true] { color: var(--accent); }
 .member-group { margin: 14px 8px 6px; color: #77788a; font-size: 10px; font-weight: 650; letter-spacing: .8px; text-transform: uppercase; }
 .member-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 5px 8px; border-radius: 6px; }

@@ -55,7 +55,6 @@
             <div class="chat-composer"><textarea id="text-input" rows="1" maxlength="1000" aria-label="Message" placeholder="Message" title="Enter to send · Shift+Enter for a new line"></textarea><button id="text-send" class="icon-button" type="submit" title="Send message" aria-label="Send message"><span data-icon="send"></span></button></div>
           </form>
         </div>
-        <aside id="member-list" aria-label="Members"></aside>
       </div>
       <div id="chat-panel" aria-label="Private messages" hidden>
         <div class="chat-history"><div id="chat-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages" tabindex="0"></div><button id="chat-jump" class="control-button" type="button" title="Jump to new messages" aria-label="Jump to new messages" hidden><span data-icon="down"></span><span class="chat-badge" hidden></span></button></div>
@@ -92,6 +91,7 @@
         </div>
       </footer>
     </main>
+    <aside id="member-list" aria-label="Members"></aside>
     </div>
   </div>
   <div id="chat-bubbles" aria-label="Chat previews"></div>
