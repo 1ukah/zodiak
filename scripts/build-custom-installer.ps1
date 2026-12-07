@@ -38,11 +38,14 @@ if ($LinuxAssets) {
 
 if ($Publish) {
   # A tag existing on GitHub must identify the exact source being packaged.
-  & git -C $projectRoot fetch origin $releaseBranch --tags
-  if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the release branch and tags.' }
+  # actions/checkout can leave a peeled local tag for an annotated remote tag.
+  # Fetch the authoritative tag into a private ref instead of replacing local tags.
+  $releaseTagRef = 'refs/zodiak-release/tag'
+  & git -C $projectRoot fetch --no-tags origin "+refs/heads/${releaseBranch}:refs/remotes/origin/$releaseBranch" "+refs/tags/v${displayVersion}:$releaseTagRef"
+  if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the release branch and tag.' }
   & git -C $projectRoot merge-base --is-ancestor HEAD "origin/$releaseBranch"
   if ($LASTEXITCODE -ne 0) { throw "Publish $displayVersion from the $releaseBranch branch." }
-  $tagCommit = & git -C $projectRoot rev-parse "refs/tags/v$displayVersion^{commit}"
+  $tagCommit = & git -C $projectRoot rev-parse "$releaseTagRef^{commit}"
   if ($LASTEXITCODE -ne 0) { throw "Push tag v$displayVersion before publishing." }
   $sourceCommit = & git -C $projectRoot rev-parse HEAD
   if ($tagCommit -ne $sourceCommit) { throw "Tag v$displayVersion must match the source being packaged." }

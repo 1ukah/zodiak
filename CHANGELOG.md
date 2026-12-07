@@ -4,6 +4,13 @@ All notable changes to zodiak are listed here, newest first. Every release tag (
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-06
+
+### Fixed
+- Release publishing accepts annotated tags checked out by GitHub Actions while still verifying that the remote tag matches the packaged source.
+
+Includes the diagnostic recorder from 2.9.0.
+
 ## [2.9.0] - 2026-12-06
 
 ### Added
