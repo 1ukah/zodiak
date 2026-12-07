@@ -1,3 +1,4 @@
+import { registerDiagnostics } from './diagnostics'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerSaveBlocker, session, shell, Tray } from 'electron'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -442,6 +443,7 @@ app.on('will-quit', () => { tray?.destroy(); tray = null; clearKeybinds() })
 if (primaryInstance) app.whenReady().then(() => {
   void removeLegacyData()
   registerPermissions()
+  registerDiagnostics()
   registerIpc()
   registerZodiakIpc()
   void loadConfig().then((config) => {

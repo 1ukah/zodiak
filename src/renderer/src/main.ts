@@ -1,3 +1,4 @@
+import { initializeDiagnostics, diagnostic } from './diagnostics'
 import { KEYBIND_ACTIONS, PORTAL_SOURCE_ID, shareBitrateRangeFor, supportsShareQuality, type AppConfig, type CaptureAccelerationStatus, type DesktopSourceInfo, type KeybindAction, type Keybinds, type PlatformCapabilities, type ShareBitrateMode, type ShareFrameRate, type SharePriority, type ShareQuality, type ShareResolution } from '../../shared/types'
 import type { DirectMessage, User } from '../../shared/protocol'
 import { DirectMessages } from './direct-messages'
@@ -40,6 +41,7 @@ const theaterButton = byId('theater', HTMLButtonElement)
 const shareButton = byId('share', HTMLButtonElement)
 const hideMyScreenButton = byId('hide-my-screen', HTMLButtonElement)
 const stopButton = byId('stop-live', HTMLButtonElement)
+initializeDiagnostics()
 const leaveButton = byId('leave', HTMLButtonElement)
 const stage = elementById('stage')
 const stageWrap = elementById('stage-wrap')
@@ -186,6 +188,7 @@ const chat = new DirectMessages({
 const hooks: SessionHooks = {
   onVoice: (state) => { voiceState = state; syncVoiceUI(); if (!loopbackRequested && settingsDialog.open) showInputLevel(state.inputLevel) },
   onRoomLost: (reason, retry) => {
+    diagnostic('room.lost', { reason, retry })
     const channelId = currentRoom
     resetRoomState()
     if (retry && channelId) void rejoin(channelId, reason)
@@ -539,6 +542,7 @@ async function onJoin(channelId: string): Promise<void> {
 
 /** Joins a dropped call again until it works, the failure is final, or the user joins or leaves. */
 async function rejoin(channelId: string, reason: string): Promise<void> {
+  diagnostic('room.rejoin', { channelId, reason })
   const run = { channelId }
   rejoining = run
   let failure = reason

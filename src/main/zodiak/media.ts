@@ -1,3 +1,4 @@
+import { diagnostic } from '../diagnostics'
 import { app } from 'electron'
 import { WebSocket } from 'undici'
 import type { MediaClientFrame, MediaServerFrame, VoiceJoinResponse } from '../../shared/protocol'
@@ -40,6 +41,7 @@ export class MediaSignal {
 
   async connect(channelId: string, token: string): Promise<ApiResult<true>> {
     if (!/^\d{1,19}$/.test(channelId)) return { ok: false, status: 0, error: 'Invalid channel' }
+    diagnostic('media.connect', { channelId })
     const joined = await call<VoiceJoinResponse>('POST', `/v1/channels/${channelId}/voice`, undefined, token)
     if (!joined.ok) return joined
     let url: URL
@@ -54,6 +56,7 @@ export class MediaSignal {
       let settled = false
       const settle = (result: ApiResult<true>) => { if (!settled) { settled = true; resolve(result) } }
       socket.addEventListener('open', () => {
+        diagnostic('media.open')
         socket.send(JSON.stringify({ op: 'join', ticket: joined.value.ticket } satisfies MediaClientFrame))
         this.ping = setInterval(() => this.send({ op: 'ping' }), PING_INTERVAL_MS)
       })
@@ -63,11 +66,13 @@ export class MediaSignal {
         try { frame = JSON.parse(event.data) as MediaServerFrame } catch { return }
         if (frame.op === 'pong') return
         // Forward first: the renderer reads the reason and `retry` from the frame.
+        diagnostic('media.frame', { op: frame.op, ...(frame.op === 'error' ? { message: frame.message, retry: frame.retry } : {}) })
         this.handlers.onFrame(frame)
         if (frame.op === 'joined') settle({ ok: true, value: true })
         if (frame.op === 'error') settle({ ok: false, status: 0, error: frame.message })
       })
-      socket.addEventListener('close', () => {
+      socket.addEventListener('close', (event) => {
+        diagnostic('media.close', { code: event.code, reason: event.reason, clean: event.wasClean, intentional: this.closed })
         if (socket !== this.socket) return
         this.cleanup()
         settle({ ok: false, status: 0, error: 'Could not reach the voice server.' })
@@ -88,10 +93,12 @@ export class MediaSignal {
   private send(frame: MediaClientFrame): void {
     const text = JSON.stringify(frame)
     if (text.length > MAX_FRAME_BYTES || this.socket?.readyState !== WebSocket.OPEN) return
+    diagnostic('media.send', { op: frame.op })
     this.socket.send(text)
   }
 
   close(): void {
+    diagnostic('media.close.requested')
     this.closed = true
     const socket = this.socket
     this.cleanup()

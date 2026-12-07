@@ -1,3 +1,4 @@
+import { diagnostic } from '../diagnostics'
 import { fetch } from 'undici'
 import type { ApiResult, HttpMethod } from '../../shared/zodiak'
 import { endpoint } from './endpoint'
@@ -6,6 +7,8 @@ const TIMEOUT_MS = 15_000
 export const UNREACHABLE = 'Could not reach the Zodiak server.'
 
 export async function call<T>(method: HttpMethod, path: string, body: unknown, token: string | null): Promise<ApiResult<T>> {
+  const started = Date.now()
+  diagnostic('http.request', { method, path })
   let response
   try {
     const { base, dispatcher } = endpoint()
@@ -24,6 +27,7 @@ export async function call<T>(method: HttpMethod, path: string, body: unknown, t
     console.warn('Zodiak request failed:', error)
     return { ok: false, status: 0, error: UNREACHABLE }
   }
+  diagnostic('http.response', { method, path, status: response.status, elapsedMs: Date.now() - started })
   const text = await response.text().catch(() => '')
   let json: unknown = null
   if (text) {

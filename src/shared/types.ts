@@ -126,7 +126,13 @@ export interface CaptureAccelerationStatus {
 
 export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
+export interface DiagnosticsStatus { recording: boolean; path: string; error: string }
+
 export const channels = {
+  diagnosticsStatus: 'diagnostics:status',
+  diagnosticsToggle: 'diagnostics:toggle',
+  diagnosticsReveal: 'diagnostics:reveal',
+  diagnosticsEvent: 'diagnostics:event',
   rendererReady: 'app:renderer-ready',
   getConfig: 'config:get',
   getPlatformCapabilities: 'app:capabilities',
@@ -155,6 +161,10 @@ export const channels = {
 } as const
 
 export interface SharescreenApi {
+  diagnosticsStatus: () => Promise<DiagnosticsStatus>
+  diagnosticsToggle: () => Promise<DiagnosticsStatus>
+  diagnosticsReveal: () => Promise<void>
+  diagnostic: (event: string, data?: unknown) => void
   rendererReady: () => void
   getConfig: () => Promise<AppConfig>
   getPlatformCapabilities: () => Promise<PlatformCapabilities>

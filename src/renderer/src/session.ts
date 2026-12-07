@@ -1,3 +1,4 @@
+import { diagnostic } from './diagnostics'
 import type { MediaParticipant } from '../../shared/protocol'
 import { shareBitrateFor, type SharePriority, type ShareQuality } from '../../shared/types'
 import { MediaConnection, type RemoteTrack } from './media/connection'
@@ -222,10 +223,12 @@ export async function joinRoom(args: {
     if (connection !== next) throw new VoiceError('The voice connection closed.', true)
   } catch (error) {
     if (connection === next) connection = null
+    diagnostic('room.join.error', String(error))
     next.close()
     clearMedia()
     throw error instanceof Error ? error : new Error('Could not connect')
   }
+  diagnostic('room.connected')
   established = true
   hooks.onConnection('connected')
   emitParticipants()
@@ -234,6 +237,7 @@ export async function joinRoom(args: {
 }
 
 export async function leaveRoom(): Promise<void> {
+  diagnostic('room.leave')
   const current = connection
   connection = null
   await closeSystemAudio().catch(() => undefined)

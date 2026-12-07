@@ -4,6 +4,10 @@ import { channels, type SharescreenApi, type UpdateState } from '../shared/types
 import { zodiakChannels, type GatewayState, type ZodiakBridge } from '../shared/zodiak'
 
 const api = {
+  diagnosticsStatus: () => ipcRenderer.invoke(channels.diagnosticsStatus),
+  diagnosticsToggle: () => ipcRenderer.invoke(channels.diagnosticsToggle),
+  diagnosticsReveal: () => ipcRenderer.invoke(channels.diagnosticsReveal),
+  diagnostic: (event, data) => ipcRenderer.send(channels.diagnosticsEvent, event, data),
   rendererReady: () => ipcRenderer.send(channels.rendererReady),
   getConfig: () => ipcRenderer.invoke(channels.getConfig),
   getPlatformCapabilities: () => ipcRenderer.invoke(channels.getPlatformCapabilities),

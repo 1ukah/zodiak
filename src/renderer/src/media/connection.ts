@@ -1,3 +1,4 @@
+import { diagnostic } from '../diagnostics'
 import type { MediaParticipant, MediaServerFrame, PublishedTrack, SubscribedTrack, TrackSource } from '../../../shared/protocol'
 import { VoiceError } from './voice-error'
 
@@ -61,6 +62,8 @@ export class MediaConnection {
   private subscribeQueue: Promise<void> = Promise.resolve()
   private publishAnswer: ((sdp: string) => void) | null = null
   private unsubscribe: Array<() => void> = []
+  private statsTimer: ReturnType<typeof setInterval> | null = null
+  private statsPending = false
   private closed = false
   private failure: VoiceError | null = null
   userId = ''
@@ -68,7 +71,17 @@ export class MediaConnection {
   constructor(private readonly events: ConnectionEvents) {
     this.microphone = this.publisher.addTransceiver('audio', { direction: 'sendonly', sendEncodings: [{ maxBitrate: MIC_BITRATE }] })
     this.subscriber.addEventListener('track', () => this.emitTracks())
+    this.statsTimer = setInterval(() => { void this.recordStats().catch(error => diagnostic('rtc.stats.error', String(error))) }, 5000)
     for (const pc of [this.publisher, this.subscriber]) {
+      const role = pc === this.publisher ? 'publisher' : 'subscriber'
+      for (const event of ['connectionstatechange', 'iceconnectionstatechange', 'icegatheringstatechange', 'signalingstatechange']) {
+        pc.addEventListener(event, () => diagnostic('rtc.state', { role, event, connection: pc.connectionState, ice: pc.iceConnectionState, gathering: pc.iceGatheringState, signaling: pc.signalingState }))
+      }
+      pc.addEventListener('icecandidateerror', event => diagnostic('rtc.ice.error', { role, code: event.errorCode, text: event.errorText }))
+      pc.addEventListener('track', event => {
+        diagnostic('rtc.track', { role, kind: event.track.kind })
+        for (const name of ['ended', 'mute', 'unmute']) event.track.addEventListener(name, () => diagnostic('rtc.track.' + name, { role, kind: event.track.kind }))
+      })
       pc.addEventListener('connectionstatechange', () => {
         if (pc.connectionState === 'failed') this.fail('The voice connection was lost.', true)
       })
@@ -76,6 +89,7 @@ export class MediaConnection {
   }
 
   async open(channelId: string): Promise<void> {
+    diagnostic('rtc.open', { channelId })
     const media = window.zodiak.media
     let joined: (participants: MediaParticipant[]) => void = () => undefined
     const joinedPromise = new Promise<MediaParticipant[]>((resolve, reject) => {
@@ -188,6 +202,8 @@ export class MediaConnection {
   }
 
   async setMicrophone(track: MediaStreamTrack | null): Promise<void> {
+    diagnostic('microphone.replace', { kind: track?.kind, state: track?.readyState })
+    track?.addEventListener('ended', () => diagnostic('microphone.ended'))
     await this.microphone.sender.replaceTrack(track)
   }
 
@@ -204,6 +220,8 @@ export class MediaConnection {
   }
 
   async startScreen(video: MediaStreamTrack, audio: MediaStreamTrack | null, settings: ScreenSettings): Promise<void> {
+    diagnostic('screen.start', { settings, videoState: video.readyState, audio: Boolean(audio) })
+    video.addEventListener('ended', () => diagnostic('screen.track.ended'))
     await this.stopScreen(false)
     const transceiver = this.publisher.addTransceiver(video, {
       direction: 'sendonly',
@@ -234,6 +252,7 @@ export class MediaConnection {
   }
 
   async stopScreen(renegotiate = true): Promise<void> {
+    diagnostic('screen.stop', { renegotiate })
     const had = Boolean(this.screenVideo || this.screenAudio)
     for (const transceiver of [this.screenVideo, this.screenAudio]) {
       if (!transceiver || isStopped(transceiver)) continue
@@ -246,6 +265,7 @@ export class MediaConnection {
   }
 
   private fail(reason: string, retry: boolean): void {
+    diagnostic('rtc.fail', { reason, retry })
     if (this.closed) return
     this.failure = new VoiceError(reason, retry)
     this.abortOpen?.(this.failure)
@@ -254,8 +274,34 @@ export class MediaConnection {
     this.events.onClosed(reason, retry)
   }
 
+  private async recordStats(): Promise<void> {
+    if (this.closed || this.statsPending) return
+    // Avoid collecting stats when the user is not recording.
+    if (!(await window.sharescreen.diagnosticsStatus()).recording) return
+    this.statsPending = true
+    try {
+      for (const [role, pc] of [['publisher', this.publisher], ['subscriber', this.subscriber]] as const) {
+        const report = await pc.getStats()
+        const samples: Record<string, unknown>[] = []
+        report.forEach(stat => {
+          if (!['inbound-rtp', 'outbound-rtp', 'remote-inbound-rtp', 'candidate-pair', 'transport'].includes(stat.type)) return
+          const sample: Record<string, unknown> = {}
+          for (const key of ['id', 'type', 'timestamp', 'kind', 'state', 'nominated', 'bytesSent', 'bytesReceived', 'packetsSent', 'packetsReceived', 'packetsLost', 'jitter', 'roundTripTime', 'currentRoundTripTime', 'availableOutgoingBitrate', 'framesEncoded', 'framesDecoded', 'framesDropped', 'framesPerSecond', 'qualityLimitationReason', 'dtlsState', 'iceState']) {
+            if (stat[key] !== undefined) sample[key] = stat[key]
+          }
+          samples.push(sample)
+        })
+        diagnostic('rtc.stats', { role, samples })
+      }
+    } catch (error) { diagnostic('rtc.stats.error', String(error)) }
+    finally { this.statsPending = false }
+  }
+
   close(): void {
     if (this.closed) return
+    diagnostic('rtc.close')
+    if (this.statsTimer) clearInterval(this.statsTimer)
+    this.statsTimer = null
     this.closed = true
     this.publishAnswer = null
     for (const stop of this.unsubscribe) stop()

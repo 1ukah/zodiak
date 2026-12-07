@@ -197,6 +197,11 @@
             <div class="settings-option">
               <label class="check" for="hardware-acceleration"><span>Hardware acceleration</span><input id="hardware-acceleration" type="checkbox" role="switch" checked title="Use the GPU for rendering and stream encoding" /></label>
             </div>
+            <hr class="settings-separator" />
+            <p>Record diagnostic logs until stopped or the app exits. Logs stay on this computer and grow while recording. No audio or video is recorded.</p>
+            <button id="diagnostics-toggle" class="update-check-button" type="button" aria-pressed="false">Start recording logs</button>
+            <button id="diagnostics-reveal" class="update-check-button" type="button" hidden>Show log file</button>
+            <p id="diagnostics-status" class="note" role="status"></p>
           </section>
         </div>
         <footer class="settings-footer"><p id="settings-note" class="note" role="alert" hidden></p><button id="save-settings" class="primary icon-action" title="Save" aria-label="Save settings"><span data-icon="check"></span></button></footer>

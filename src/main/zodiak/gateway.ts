@@ -1,3 +1,4 @@
+import { diagnostic } from '../diagnostics'
 import { WebSocket } from 'undici'
 import type { GatewayEvent, GatewayServerFrame } from '../../shared/protocol'
 import type { GatewayState } from '../../shared/zodiak'
@@ -39,6 +40,7 @@ export class Gateway {
   }
 
   private connect(): void {
+    diagnostic('gateway.connect', { attempts: this.attempts })
     if (this.stopped) return
     this.handlers.onState('connecting')
     let socket: WebSocket
@@ -60,6 +62,7 @@ export class Gateway {
       this.handleFrame(socket, frame)
     })
     socket.addEventListener('close', (event) => {
+      diagnostic('gateway.close', { code: event.code, reason: event.reason, clean: event.wasClean, stopped: this.stopped })
       if (socket !== this.socket) return
       this.socket = null
       this.clearTimers()
@@ -79,6 +82,7 @@ export class Gateway {
   }
 
   private handleFrame(socket: WebSocket, frame: GatewayServerFrame): void {
+    diagnostic('gateway.frame', { op: frame.op })
     switch (frame.op) {
       case 'hello':
         socket.send(JSON.stringify({ op: 'identify', d: { token: this.token } }))
@@ -109,6 +113,7 @@ export class Gateway {
     this.heartbeat = setInterval(() => {
       if (this.awaitingAck) {
         // No answer to the last heartbeat: the connection is dead.
+        diagnostic('gateway.heartbeat.missed')
         socket.close(4000)
         return
       }
@@ -121,6 +126,7 @@ export class Gateway {
     if (this.stopped) return
     this.handlers.onState('connecting')
     const delay = RECONNECT_DELAYS_MS[Math.min(this.attempts, RECONNECT_DELAYS_MS.length - 1)]
+    diagnostic('gateway.retry', { delay, attempts: this.attempts })
     this.attempts++
     this.reconnect = setTimeout(() => this.connect(), delay)
   }

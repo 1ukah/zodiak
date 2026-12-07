@@ -4,6 +4,13 @@ All notable changes to zodiak are listed here, newest first. Every release tag (
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-06
+
+### Added
+- Start and stop diagnostic log recording at the bottom of Settings > System, and open the saved log location.
+- Local logs capture voice and stream lifecycle events, WebSocket close details, heartbeat failures, reconnect attempts, WebRTC state changes and connection statistics, application errors, and system suspend/resume events.
+- Recording continues until stopped or the app exits. Logs contain no audio or video; authentication credentials and session descriptions are redacted.
+
 ## [2.8.1] - 2026-11-27
 
 Includes everything from 2.8.0, with the fixes below.
