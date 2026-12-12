@@ -25,6 +25,13 @@ export interface ScreenSettings {
 const MIC_BITRATE = 64_000
 const SCREEN_AUDIO_BITRATE = 128_000
 const CONNECT_TIMEOUT_MS = 20_000
+/** On `slow_down`, the screen goes to at most this share of its preset, or the server's limit if lower. */
+const SLOW_DOWN_SHARE = 0.75
+
+/** The screen bitrate to use after the server asked to slow down. */
+export function slowDownBitrate(target: number, serverLimit: number): number {
+  return Math.max(1, Math.min(serverLimit, Math.round(target * SLOW_DOWN_SHARE)))
+}
 
 function isStopped(transceiver: RTCRtpTransceiver): boolean {
   return transceiver.direction === 'stopped' || transceiver.currentDirection === 'stopped'
@@ -57,6 +64,10 @@ export class MediaConnection {
   private readonly microphone: RTCRtpTransceiver
   private screenVideo: RTCRtpTransceiver | null = null
   private screenAudio: RTCRtpTransceiver | null = null
+  /** The preset bitrate of the screen share. */
+  private screenTarget = 0
+  /** While set, the screen is held at a lower bitrate because the server asked to slow down. */
+  private slowDownTimer: ReturnType<typeof setTimeout> | null = null
   private trackMap = new Map<string, SubscribedTrack>()
   private publishQueue: Promise<void> = Promise.resolve()
   private subscribeQueue: Promise<void> = Promise.resolve()
@@ -135,6 +146,9 @@ export class MediaConnection {
         this.subscribeQueue = this.subscribeQueue.then(() => this.acceptOffer(frame.sdp, frame.tracks)).catch((error: unknown) => {
           this.fail(`Could not receive media: ${error instanceof Error ? error.message : String(error)}`, false)
         })
+        return
+      case 'slow_down':
+        void this.slowDown(frame.max_bitrate, frame.seconds).catch(error => diagnostic('screen.slow_down.error', String(error)))
         return
       case 'error':
         this.fail(frame.message, frame.retry)
@@ -215,6 +229,44 @@ export class MediaConnection {
     window.zodiak.media.send({ op: 'watch', user_id: userId, watching })
   }
 
+  /** The bitrate cap the screen share uses now: the preset, or lower after `slow_down`. */
+  get screenBitrate(): number | undefined {
+    return this.screenSender?.getParameters().encodings[0]?.maxBitrate
+  }
+
+  private async setScreenBitrate(bitrate: number): Promise<void> {
+    const sender = this.screenSender
+    if (!sender) return
+    const parameters = sender.getParameters()
+    const encoding = parameters.encodings[0]
+    if (!encoding || encoding.maxBitrate === bitrate) return
+    encoding.maxBitrate = bitrate
+    await sender.setParameters(parameters)
+  }
+
+  /**
+   * The server asked to send less. The share keeps going at a lower bitrate, and goes back to
+   * the preset when no new request arrives for `seconds`.
+   */
+  private async slowDown(serverLimit: number, seconds: number): Promise<void> {
+    if (!this.screenSender || !this.screenTarget) return
+    const bitrate = slowDownBitrate(this.screenTarget, serverLimit)
+    diagnostic('screen.slow_down', { target: this.screenTarget, bitrate, seconds })
+    if (this.slowDownTimer) clearTimeout(this.slowDownTimer)
+    this.slowDownTimer = setTimeout(() => {
+      this.slowDownTimer = null
+      if (this.closed || !this.screenTarget) return
+      diagnostic('screen.slow_down.end', { bitrate: this.screenTarget })
+      void this.setScreenBitrate(this.screenTarget).catch(error => diagnostic('screen.slow_down.error', String(error)))
+    }, Math.max(1, seconds) * 1000)
+    await this.setScreenBitrate(bitrate)
+  }
+
+  private clearSlowDown(): void {
+    if (this.slowDownTimer) clearTimeout(this.slowDownTimer)
+    this.slowDownTimer = null
+  }
+
   get screenSender(): RTCRtpSender | null {
     return this.screenVideo && !isStopped(this.screenVideo) ? this.screenVideo.sender : null
   }
@@ -232,6 +284,7 @@ export class MediaConnection {
     if (!codecs.length) throw new Error('This computer cannot send H.264 video.')
     transceiver.setCodecPreferences(codecs)
     this.screenVideo = transceiver
+    this.screenTarget = settings.maxBitrate
     if (audio) {
       this.screenAudio = this.publisher.addTransceiver(audio, { direction: 'sendonly', sendEncodings: [{ maxBitrate: SCREEN_AUDIO_BITRATE }] })
     }
@@ -261,6 +314,8 @@ export class MediaConnection {
     }
     this.screenVideo = null
     this.screenAudio = null
+    this.screenTarget = 0
+    this.clearSlowDown()
     if (had && renegotiate && !this.closed) await this.renegotiate()
   }
 
@@ -302,6 +357,7 @@ export class MediaConnection {
     diagnostic('rtc.close')
     if (this.statsTimer) clearInterval(this.statsTimer)
     this.statsTimer = null
+    this.clearSlowDown()
     this.closed = true
     this.publishAnswer = null
     for (const stop of this.unsubscribe) stop()

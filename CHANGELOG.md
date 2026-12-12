@@ -4,6 +4,11 @@ All notable changes to zodiak are listed here, newest first. Every release tag (
 
 ## [Unreleased]
 
+## [2.9.2] - 2026-12-11
+
+### Fixed
+- Streaming no longer disconnects you from voice when the stream briefly goes above the bitrate limit, for example after a game hitch. When the voice server asks for less, the stream lowers its bitrate for a while and then returns to your quality setting; the stream and the call keep going.
+
 ## [2.9.1] - 2026-12-06
 
 ### Fixed

@@ -690,7 +690,7 @@ async function collectTelemetry(current: MediaConnection): Promise<void> {
       metric.encoder = stringValue(primary.encoderImplementation)
       if (typeof primary.powerEfficientEncoder === 'boolean') metric.powerEfficientEncoder = primary.powerEfficientEncoder
       if (typeof primary.totalEncodeTime === 'number' && numberValue(primary.framesEncoded) > 0) metric.encodeTimeMs = primary.totalEncodeTime / numberValue(primary.framesEncoded) * 1_000
-      metric.maxBitrate = localScreenTargetBitrate
+      metric.maxBitrate = current.screenBitrate ?? localScreenTargetBitrate
       const settings = localScreen.getSettings()
       metric.captureWidth = numberValue(settings.width)
       metric.captureHeight = numberValue(settings.height)
